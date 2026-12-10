@@ -69,6 +69,9 @@ body {
   .dot {
     @apply inline-block size-2 flex-none rounded-full;
   }
+  .field {
+    @apply cursor-pointer rounded-[8px] border border-line-2 bg-panel-2 px-2.5 py-1.5 text-[13px] text-ink outline-none hover:border-faint focus-visible:border-accent;
+  }
   .kbd {
     @apply rounded-[5px] border border-line-2 px-1.5 py-px font-mono text-[11px] text-mute;
   }

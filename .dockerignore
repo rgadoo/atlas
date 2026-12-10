@@ -8,3 +8,7 @@ docker-compose.yml
 .git
 *.tsbuildinfo
 coverage
+*.xlsx
+*.xlsm
+*.xls
+*.csv

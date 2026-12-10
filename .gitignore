@@ -42,3 +42,10 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+
+# Inventory spreadsheets hold real data and never belong in this repo.
+# (The import template is generated at /import/template.csv, not stored.)
+*.xlsx
+*.xlsm
+*.xls
+*.csv

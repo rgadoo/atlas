@@ -1,5 +1,5 @@
-const HEADER = ["App code", "App name", "Business area", "Tier", "Description", "Business owner", "Dev manager", "Principal architect", "Developers", "Stack", "Hosting", "Repository", "Jenkins job", "Veracode profile"];
-const EXAMPLE = ["BHB", "Billing Hub", "Finance", "1", "Central billing for customer invoices", "Alex Chen", "Uma Patel", "NA", "Sam Ortiz; Riya Kapoor; TBD", ".NET 8, ASP.NET Core MVC, EF Core 8, SQL Server 2019", "AWS", "sample-org/billing-hub", "finance/billing-hub", "Billing Hub"];
+const HEADER = ["App code", "App name", "Business area", "Tier", "Lifecycle", "Description", "Business owner", "Dev manager", "Principal architect", "Developers", "Stack", "Database", "Hosting", "Repository", "Jenkins job", "Veracode profile"];
+const EXAMPLE = ["BHB", "Billing Hub", "Finance", "1", "Active", "Central billing for customer invoices", "Alex Chen*; Morgan Hale", "Uma Patel", "NA", "Sam Ortiz*; Riya Kapoor; Developer (Open)", ".NET 8, ASP.NET Core MVC, EF Core 8", "SQL Server 2019", "AWS", "sample-org/billing-hub", "finance/billing-hub", "Billing Hub"];
 
 const csv = (cells: string[]) => cells.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(",");
 

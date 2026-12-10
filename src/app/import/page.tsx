@@ -1,30 +1,53 @@
 import Link from "next/link";
+import { connection } from "next/server";
+import { prisma } from "@/lib/db";
+import { getShell, getToday } from "@/lib/data";
+import { ago } from "@/lib/format";
 import { PageHeader } from "@/components/ui";
+import { UploadForm } from "./upload-form";
 
 const STEPS = [
-  { n: 1, title: "Upload", body: "Drop the inventory spreadsheet (.xlsx or .csv). Nothing is saved yet." },
-  { n: 2, title: "Match columns", body: "Atlas guesses which column is the app name, owner, stack and so on. Fix any wrong guesses." },
-  { n: 3, title: "Clean up", body: "Cells like “Sam Ortiz; Riya Kapoor; TBD” are split into people. “TBD” becomes an open position, “NA” means nobody. Names that look alike are matched to people already in Atlas." },
-  { n: 4, title: "Review & apply", body: "See what will be added or changed, app by app, then apply. Every import is kept so it can be traced." },
+  { n: 1, title: "Upload", body: "Drop the inventory spreadsheet (.xlsx or .csv). It's kept as a draft; Atlas doesn't change yet." },
+  { n: 2, title: "Match columns", body: "Atlas guesses which column is the app name, owner, stack and so on, and remembers your fixes for next time." },
+  { n: 3, title: "Answer questions", body: "Names that look like someone already in Atlas, and technology it doesn't know, are asked about once." },
+  { n: 4, title: "Review & apply", body: "See every change, app by app, then apply it in one go. Nothing is deleted, and each import is kept." },
 ];
 
 const RULES = [
-  ["Several people in one cell", "Split on ; , / and new lines"],
-  ["TBD, Vacant, Open", "Open position on that role"],
-  ["NA, N/A, None", "Role left empty on purpose"],
-  [".NET 8, SQL Server 2019", "Matched to technologies and their support dates"],
-  ["Same person, different spelling", "Matched by alias, or asked once"],
+  ["Billing Hub (BHB)", "Name Billing Hub, code BHB"],
+  ["Sam Ortiz*, Riya Kapoor", "Two people; * marks the primary owner or lead"],
+  ["TBD, Developer (Open)", "Open positions on that role"],
+  ["NA, N/A, None", "Nobody in that role"],
+  ["Blank cell", "Leaves what Atlas has"],
+  [".NET 8, SQL 2019 (AWS)", "Matched to technologies and their support dates"],
+  ["Same app twice", "The first row counts; later ones are listed"],
 ];
 
-export default function ImportPage() {
+const STATUS = { draft: "chip chip-warn", applied: "chip chip-ok", discarded: "chip" } as const;
+const STATUS_LABEL = { draft: "Draft", applied: "Applied", discarded: "Discarded" } as const;
+
+export default async function ImportPage() {
+  await connection();
+  const [runs, shell, today] = await Promise.all([
+    prisma.importRun.findMany({ orderBy: { createdAt: "desc" }, take: 12, select: { id: true, fileName: true, status: true, createdAt: true, appliedAt: true, counts: true } }),
+    getShell(),
+    getToday(),
+  ]);
+
   return (
     <div>
-      <PageHeader
-        eyebrow="Import"
-        title="Bring in your inventory"
-        sub="Load the app spreadsheet you already have. Atlas cleans it up and shows every change before saving."
-        right={<a href="/import/template.csv" className="btn">Download template</a>}
-      />
+      <PageHeader eyebrow="Import" title="Bring in your inventory" sub="Load the app spreadsheet you already have. Atlas cleans it up and shows every change before saving." />
+
+      {shell.isSample && (
+        <div className="mb-5 rounded-[14px] border border-[#5a4320] bg-[#2a2114] p-4 text-[13.5px] text-[#ffd99a]">
+          <div className="font-semibold text-[#ffc56e]">The fictional sample is loaded</div>
+          <p className="mt-1 leading-relaxed">
+            Importing now mixes your apps with made-up ones. To start from an empty database, add <code className="kbd">SEED_SAMPLE_DATA=false</code> to the <code className="kbd">.env</code> next to
+            docker-compose.yml, then run <code className="kbd">docker compose run --rm tools npx prisma migrate reset --force</code> and <code className="kbd">docker compose up -d app</code>.
+          </p>
+        </div>
+      )}
+
       <div className="mb-5 grid grid-cols-4 gap-3">
         {STEPS.map((s) => (
           <div key={s.n} className="panel p-4">
@@ -34,18 +57,40 @@ export default function ImportPage() {
           </div>
         ))}
       </div>
+
       <div className="grid grid-cols-[1fr_420px] gap-5">
-        <section className="flex min-h-[260px] flex-col items-center justify-center rounded-[14px] border border-dashed border-line-2 p-8 text-center">
-          <div className="text-[17px] font-semibold">Spreadsheet upload is the next milestone</div>
-          <p className="mt-2 max-w-[440px] text-[14px] text-mute">
-            Until it lands, fill in the template so your inventory is ready to load. Atlas ships with fictional sample data so you can try it first.
-          </p>
-          <div className="mt-4 flex gap-2">
-            <a href="/import/template.csv" className="btn btn-pri">Download template</a>
-            <Link href="/applications" className="btn">See current apps</Link>
-          </div>
-        </section>
-        <section className="panel p-5">
+        <div className="flex flex-col gap-5">
+          <section className="panel p-5">
+            <UploadForm />
+          </section>
+
+          <section className="panel p-5">
+            <h2 className="mb-3 text-[17px] font-semibold">Recent imports</h2>
+            {runs.length === 0 ? (
+              <p className="text-[13.5px] text-mute">None yet. Your first upload shows up here.</p>
+            ) : (
+              <table className="w-full text-[13.5px]">
+                <tbody>
+                  {runs.map((r) => {
+                    const c = r.counts as { added?: number; updated?: number } | null;
+                    return (
+                      <tr key={r.id} className="border-b border-line last:border-0">
+                        <td className="py-2.5 pr-3">
+                          <Link href={`/import/${r.id}`} className="font-medium hover:text-accent">{r.fileName}</Link>
+                        </td>
+                        <td className="py-2.5 pr-3"><span className={STATUS[r.status]}>{STATUS_LABEL[r.status]}</span></td>
+                        <td className="py-2.5 pr-3 text-mute">{r.status === "applied" && c ? `${c.added ?? 0} new · ${c.updated ?? 0} updated` : ""}</td>
+                        <td className="py-2.5 text-right whitespace-nowrap text-faint">{ago(r.appliedAt ?? r.createdAt, today)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </div>
+
+        <section className="panel self-start p-5">
           <h2 className="mb-3 text-[17px] font-semibold">How messy cells are read</h2>
           <table className="w-full text-[13.5px]">
             <tbody>
@@ -57,6 +102,9 @@ export default function ImportPage() {
               ))}
             </tbody>
           </table>
+          <p className="mt-4 text-[13px] leading-relaxed text-mute">
+            Apps are matched by code first, then by name. Only columns in the file change anything, and apps missing from the file are listed, never deleted.
+          </p>
         </section>
       </div>
     </div>

@@ -10,12 +10,12 @@ import type { Prisma } from "../src/generated/prisma/client";
 import { createPrisma } from "../src/lib/db";
 import { M, READINESS, readinessMetric } from "../src/lib/metrics";
 import { loadPortfolio } from "../src/lib/portfolio";
+import { TECH, techRow } from "./catalog";
 
 const db = createPrisma();
 const today = new Date();
 const DAY = 86_400_000;
 const daysAgo = (n: number) => new Date(today.getTime() - n * DAY);
-const date = (s: string) => new Date(`${s}T00:00:00Z`);
 
 // Deterministic randomness, so every run produces the same portfolio.
 function mulberry32(seed: number) {
@@ -75,44 +75,6 @@ const OWNERS: Record<string, string[]> = {
   SHR: ["Jesse Moreno"],
 };
 
-/** Support dates from vendor lifecycle pages (via endoflife.date), checked Dec 2026. */
-const TECH = [
-  // runtimes
-  { name: ".NET Framework 4.8", family: ".NET Framework", version: "4.8", category: "runtime", vendor: "Microsoft", supportNote: "Tied to Windows" },
-  { name: ".NET 8", family: ".NET", version: "8", category: "runtime", vendor: "Microsoft", supportEnd: "2026-11-10", securityEnd: "2026-11-10", isLts: true, eol: ["dotnet", "8"] },
-  { name: ".NET 10", family: ".NET", version: "10", category: "runtime", vendor: "Microsoft", supportEnd: "2028-11-14", securityEnd: "2028-11-14", isLts: true, eol: ["dotnet", "10"] },
-  { name: "Node.js 20", family: "Node.js", version: "20", category: "runtime", vendor: "OpenJS", supportEnd: "2026-04-30", securityEnd: "2026-04-30", isLts: true, eol: ["nodejs", "20"] },
-  { name: "Node.js 22", family: "Node.js", version: "22", category: "runtime", vendor: "OpenJS", supportEnd: "2025-10-21", securityEnd: "2027-04-30", isLts: true, eol: ["nodejs", "22"] },
-  { name: "Java 11", family: "Java", version: "11", category: "runtime", vendor: "Depends on JDK" },
-  { name: "Java 21", family: "Java", version: "21", category: "runtime", vendor: "Depends on JDK", supportNote: "LTS; dates depend on the JDK vendor", isLts: true },
-  // frameworks
-  { name: "ASP.NET Web Forms", family: "ASP.NET", category: "framework", vendor: "Microsoft", supportNote: "Tied to .NET Framework", advisory: "Web Forms: rewrite needed" },
-  { name: "ASP.NET MVC 5", family: "ASP.NET", version: "5", category: "framework", vendor: "Microsoft", supportNote: "Tied to .NET Framework" },
-  { name: "ASP.NET Core MVC", family: "ASP.NET Core", category: "framework", vendor: "Microsoft", supportNote: "Ships with .NET" },
-  { name: "Razor Pages", family: "ASP.NET Core", category: "framework", vendor: "Microsoft", supportNote: "Ships with .NET" },
-  { name: "Windows Forms", family: "Windows Forms", category: "framework", vendor: "Microsoft", supportNote: "Tied to .NET Framework" },
-  { name: "Spring Boot", family: "Spring", category: "framework", vendor: "Broadcom", supportNote: "Check the Spring release in use" },
-  { name: "Express", family: "Express", category: "framework", vendor: "OpenJS", supportNote: "Follows Node.js" },
-  // data access
-  { name: "EF Core 8", family: "Entity Framework", version: "8", category: "data_access", vendor: "Microsoft", supportEnd: "2026-11-10", securityEnd: "2026-11-10", isLts: true, eol: ["efcore", "8"] },
-  { name: "Entity Framework 6", family: "Entity Framework", version: "6", category: "data_access", vendor: "Microsoft", supportNote: "Tied to .NET Framework" },
-  // databases
-  { name: "SQL Server 2016", family: "SQL Server", version: "2016", category: "database", vendor: "Microsoft", supportEnd: "2021-07-13", securityEnd: "2026-07-14", eol: ["mssqlserver", "13.0"] },
-  { name: "SQL Server 2019", family: "SQL Server", version: "2019", category: "database", vendor: "Microsoft", supportEnd: "2025-02-28", securityEnd: "2030-01-08", eol: ["mssqlserver", "15.0"] },
-  { name: "SQL Server 2022", family: "SQL Server", version: "2022", category: "database", vendor: "Microsoft", supportEnd: "2028-01-11", securityEnd: "2033-01-11", eol: ["mssqlserver", "16.0"] },
-  { name: "Azure SQL", family: "Azure SQL", category: "database", vendor: "Microsoft", supportNote: "Managed service" },
-  { name: "Access 2016", family: "Microsoft Access", version: "2016", category: "database", vendor: "Microsoft", supportEnd: "2020-10-13", securityEnd: "2025-10-14", advisory: "MS Access database", aliases: ["MS Access", "Access"] },
-  { name: "Oracle 19c", family: "Oracle Database", version: "19c", category: "database", vendor: "Oracle" },
-  { name: "PostgreSQL 16", family: "PostgreSQL", version: "16", category: "database", vendor: "PostgreSQL Global Development Group", supportEnd: "2028-11-09", securityEnd: "2028-11-09", eol: ["postgresql", "16"] },
-  // operating systems
-  { name: "Windows Server 2016", family: "Windows Server", version: "2016", category: "os", vendor: "Microsoft", supportEnd: "2022-01-11", securityEnd: "2027-01-12", eol: ["windows-server", "2016"] },
-  { name: "Windows Server 2019", family: "Windows Server", version: "2019", category: "os", vendor: "Microsoft", supportEnd: "2024-01-09", securityEnd: "2029-01-09", eol: ["windows-server", "2019"] },
-  { name: "Windows Server 2022", family: "Windows Server", version: "2022", category: "os", vendor: "Microsoft", supportEnd: "2026-10-13", securityEnd: "2031-10-14", eol: ["windows-server", "2022"] },
-  // hosting
-  { name: "On-premises", family: "On-premises", category: "hosting", supportNote: "Your data centre" },
-  { name: "AWS", family: "AWS", category: "hosting", vendor: "Amazon", supportNote: "Cloud service" },
-  { name: "Azure", family: "Azure", category: "hosting", vendor: "Microsoft", supportNote: "Cloud service" },
-] as const;
 
 /** Stack templates. */
 const PROFILES: Record<string, string[]> = {
@@ -344,30 +306,7 @@ async function main() {
 
   // Technology
   const techId: Record<string, string> = {};
-  for (const t of TECH) {
-    const x = t as typeof t & { supportEnd?: string; securityEnd?: string; supportNote?: string; isLts?: boolean; eol?: readonly string[]; advisory?: string; aliases?: readonly string[]; version?: string; vendor?: string };
-    techId[t.name] = (
-      await db.technology.create({
-        data: {
-          name: x.name,
-          family: x.family,
-          version: x.version ?? null,
-          category: x.category,
-          vendor: x.vendor ?? null,
-          supportEnd: x.supportEnd ? date(x.supportEnd) : null,
-          securityEnd: x.securityEnd ? date(x.securityEnd) : null,
-          supportNote: x.supportNote ?? null,
-          isLts: x.isLts ?? false,
-          eolProduct: x.eol?.[0] ?? null,
-          eolCycle: x.eol?.[1] ?? null,
-          datesSource: x.eol ? "endoflife" : x.supportEnd ? "vendor" : "manual",
-          datesCheckedOn: x.supportEnd ? date("2026-12-09") : null,
-          advisory: x.advisory ?? null,
-          aliases: x.aliases ? [...x.aliases] : [],
-        },
-      })
-    ).id;
-  }
+  for (const t of TECH) techId[t.name] = (await db.technology.create({ data: techRow(t) })).id;
 
   // Data sources
   const SOURCES: { kind: string; name: string; status: "connected" | "not_connected"; secretEnv?: string; settings?: object; baseUrl?: string }[] = [

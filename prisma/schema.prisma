@@ -495,8 +495,12 @@ model ImportRun {
   id        String       @id @default(uuid()) @db.Uuid
   fileName  String       @map("file_name")
   status    ImportStatus @default(draft)
+  /// Sheet chosen, header row and the Atlas field for each column; reused by the next upload.
   columnMap Json         @default("{}") @map("column_map")
+  /// Every sheet in the file, each cell exactly as written.
   rows      Json         @default("[]")
+  /// Answers given during review: which person a lookalike name is, what an unknown technology is.
+  decisions Json         @default("{}")
   counts    Json         @default("{}")
   appliedAt DateTime?    @map("applied_at") @db.Timestamptz
   createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz

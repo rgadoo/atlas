@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { familyAndVersion, guessCategory, isNone, looksAlike, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey } from "./cells";
+import { guessColumns, guessField } from "./fields";
+
+describe("column headers", () => {
+  it("recognises the usual inventory headers", () => {
+    const headers = ["Business Unit", "Application Name", "IT Owner/Manager", "Product Owner", "Database", "Tech stack and hosting notes", "Lead/Architect", "Application Tier", "Dev Team - Headcount"];
+    expect(headers.map(guessField)).toEqual(["area", "name", "managers", "owners", "database", "stack", "architects", "tier", "developers"]);
+  });
+
+  it("prefers the longest phrase and leaves unknown headers alone", () => {
+    expect(guessField("Database Server")).toBe("database");
+    expect(guessField("GitHub Repo URL")).toBe("repository");
+    expect(guessField("Last reviewed")).toBeNull();
+  });
+
+  it("reads a column naming the stack with hosting or the database as the stack", () => {
+    expect(guessField("Tech stack, hosting (on-prem/cloud)")).toBe("stack");
+    expect(guessField("Technology stack / database")).toBe("stack");
+    expect(guessField("Database platform version")).toBe("database");
+    expect(guessField("On-prem/cloud")).toBe("hosting");
+  });
+
+  it("gives a single-column field to the first column only, and uses remembered choices", () => {
+    expect(guessColumns(["App Name", "Name", "Database", "DB"])).toEqual(["name", null, "database", "database"]);
+    expect(guessColumns(["App Name", "Notes"], { notes: null, "app name": "name" })).toEqual(["name", null]);
+  });
+});
+
+describe("app names", () => {
+  it("splits a code out of the name", () => {
+    expect(parseAppName("Billing Hub (BHB)")).toEqual({ name: "Billing Hub", code: "BHB" });
+    expect(parseAppName(" Billing  Hub [bhb] ")).toEqual({ name: "Billing Hub", code: "bhb" });
+    expect(parseAppName("BHB - Billing Hub")).toEqual({ name: "Billing Hub", code: "BHB" });
+    expect(parseAppName("Billing Hub")).toEqual({ name: "Billing Hub", code: null });
+    expect(parseAppName("Reports (legacy version 2)")).toEqual({ name: "Reports (legacy version 2)", code: null });
+    expect(parseAppName("Customer Portal (Legacy)")).toEqual({ name: "Customer Portal (Legacy)", code: null });
+    expect(parseAppName("Claims Viewer (v2)")).toEqual({ name: "Claims Viewer (v2)", code: null });
+  });
+
+  it("makes a unique code from initials", () => {
+    const taken = new Set(["BHB"]);
+    expect(makeCode("Billing Hub", (c) => taken.has(c))).toBe("BHU");
+    expect(makeCode("Portal of the Billing Hub", (c) => taken.has(c))).toBe("PBH");
+    expect(makeCode("Billing Hub Batch", (c) => taken.has(c))).toBe("BHB2");
+  });
+});
+
+describe("small fields", () => {
+  it("reads tiers", () => {
+    expect(["1", "Tier 2", "T3", "4.0", "1 - Critical", "", "NA", "7", "high", "Tier-1", "T-2", "Tier II", "tier iv", "10", "Tier 9"].map(parseTier)).toEqual([1, 2, 3, 4, 1, null, null, "invalid", "invalid", 1, 2, 2, 4, "invalid", "invalid"]);
+  });
+
+  it("reads lifecycles", () => {
+    expect(["Production", "KTLO", "Sunset", "Decommissioned", "", "weird"].map(parseLifecycle)).toEqual(["active", "maintenance", "retiring", "retired", null, "invalid"]);
+  });
+
+  it("knows the ways of saying nobody", () => {
+    expect(["NA", "n/a", "N / A", "None", "-", "—"].every(isNone)).toBe(true);
+    expect(isNone("Nadia")).toBe(false);
+  });
+});
+
+describe("people cells", () => {
+  it("splits names and marks the primary one", () => {
+    expect(splitPeople("Sam Ortiz*; Riya Kapoor, Jordan Lee")).toEqual([
+      { kind: "person", name: "Sam Ortiz", primary: true },
+      { kind: "person", name: "Riya Kapoor", primary: false },
+      { kind: "person", name: "Jordan Lee", primary: false },
+    ]);
+    expect(splitPeople("Alex Chen and Morgan Hale\nPat Quinn")).toHaveLength(3);
+  });
+
+  it("turns TBD and '(Open)' into open positions", () => {
+    expect(splitPeople("Sam Ortiz, TBD, Senior Developer (Open), Developer - Vacant")).toEqual([
+      { kind: "person", name: "Sam Ortiz", primary: false },
+      { kind: "open", title: null, primary: false },
+      { kind: "open", title: "Senior Developer", primary: false },
+      { kind: "open", title: "Developer", primary: false },
+    ]);
+  });
+
+  it("reads NA as nobody and drops notes and FTE figures", () => {
+    expect(splitPeople("N/A")).toBe("none");
+    expect(splitPeople("")).toEqual([]);
+    expect(splitPeople("Sam Ortiz (contractor) 0.5, Riya Kapoor 50%, 1.0")).toEqual([
+      { kind: "person", name: "Sam Ortiz", primary: false },
+      { kind: "person", name: "Riya Kapoor", primary: false },
+    ]);
+  });
+
+  it("compares names loosely and spots lookalikes", () => {
+    expect(nameKey("  José  O'Neil-Smith. ")).toBe("jose o'neil-smith");
+    expect(looksAlike(nameKey("Sam Ortis"), nameKey("Sam Ortiz"))).toBe(true);
+    expect(looksAlike(nameKey("Sam Ortiz"), nameKey("Samuel Ortiz"))).toBe(true);
+    expect(looksAlike(nameKey("S. Ortiz"), nameKey("Sam Ortiz"))).toBe(true);
+    expect(looksAlike(nameKey("Sam Ortiz"), nameKey("Dan Ortiz"))).toBe(false);
+    expect(looksAlike(nameKey("Ana Lee"), nameKey("Ian Lee"))).toBe(false);
+  });
+});
+
+describe("stack cells", () => {
+  it("splits on the usual separators and keeps bracketed text as its own part", () => {
+    expect(splitStack(".NET 8, SQL Server 2019 (AWS); Windows Server 2019 and IIS")).toEqual([".NET 8", "SQL Server 2019", "AWS", "Windows Server 2019", "IIS"]);
+    expect(splitStack("PL/SQL / Oracle 19c")).toEqual(["PL/SQL", "Oracle 19c"]);
+    expect(splitStack(".NET 8, .net 8, NA")).toEqual([".NET 8"]);
+  });
+
+  it("compares technology names on letters and digits only", () => {
+    expect(techKey(".NET 8")).toBe(techKey("NET8"));
+    expect(techKey("MS SQL 2019")).toBe(techKey("SQL 2019"));
+    expect(techKey("Microsoft Access 2016")).toBe(techKey("Access 2016"));
+  });
+
+  it("guesses a category and version for new technologies", () => {
+    expect(["MySQL 8", "Cloud-X Hosting", "Ubuntu 22.04", "Python 3.12", "ASP.NET Web API", "Tomcat 9", "Something"].map(guessCategory)).toEqual(["database", "hosting", "os", "runtime", "framework", "tool", "framework"]);
+    expect(familyAndVersion("Windows Server 2012 R2")).toEqual({ family: "Windows Server", version: "2012 R2" });
+    expect(familyAndVersion("Oracle 19c")).toEqual({ family: "Oracle", version: "19c" });
+    expect(familyAndVersion("Crystal Reports")).toEqual({ family: "Crystal Reports", version: null });
+  });
+});

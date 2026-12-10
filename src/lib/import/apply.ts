@@ -1,0 +1,242 @@
+/**
+ * Loads what an import compares against, and writes a reviewed plan in one transaction.
+ * If anything fails, nothing is saved.
+ */
+import type { Prisma } from "@/generated/prisma/client";
+import type { Db } from "@/lib/db";
+import { calendarDay } from "@/lib/scoring";
+import { familyAndVersion, makeCode } from "./cells";
+import { readColumnMap, readDecisions, planImport, LINK_FIELDS, type Assignee, type Plan, type Snapshot } from "./plan";
+import type { Role } from "./fields";
+import type { SheetRows } from "./read";
+
+type Tx = Prisma.TransactionClient;
+
+export async function loadSnapshot(db: Db | Tx): Promise<Snapshot> {
+  // One after another: inside a transaction these share a single connection.
+  const apps = await db.application.findMany({
+    include: {
+      assignments: { include: { position: true } },
+      stack: { where: { status: "current" } },
+      sourceLinks: { where: { status: "linked" } },
+    },
+  });
+  const areas = await db.businessArea.findMany();
+  const people = await db.person.findMany({ select: { id: true, fullName: true, aliases: true }, orderBy: { createdAt: "asc" } });
+  const techs = await db.technology.findMany({ select: { id: true, name: true, category: true, aliases: true } });
+  return {
+    apps: apps.map((a) => ({
+      id: a.id,
+      code: a.code,
+      name: a.name,
+      description: a.description,
+      tier: a.tier,
+      lifecycle: a.lifecycle,
+      areaId: a.businessAreaId,
+      archived: a.archivedAt !== null,
+      assignments: a.assignments.map((x) => ({ role: x.role, personId: x.personId, positionTitle: x.position?.title ?? null, positionOpen: x.position?.status === "open", isPrimary: x.isPrimary })),
+      stack: a.stack.map((s) => s.technologyId),
+      links: a.sourceLinks.map((l) => ({ kind: l.linkKind, ref: l.externalRef })),
+    })),
+    areas,
+    people,
+    techs,
+  };
+}
+
+/** The review for one stored import run. */
+export async function planForRun(db: Db | Tx, run: { rows: unknown; columnMap: unknown; decisions: unknown }) {
+  const sheets = (Array.isArray(run.rows) ? run.rows : []) as SheetRows[];
+  const map = readColumnMap(run.columnMap);
+  const sheet = sheets[map.sheet] ?? sheets[0];
+  const plan = planImport(sheet?.rows ?? [], map, readDecisions(run.decisions), await loadSnapshot(db));
+  return { sheets, map, sheet, plan };
+}
+
+const AREA_COLORS = ["#8B7CF6", "#38BDF8", "#2DD4BF", "#F472B6", "#FBBF24", "#9CA3AF", "#4ADE80", "#FB923C", "#A78BFA", "#22D3EE"];
+const SOURCE_NAME = { github: "GitHub", jenkins: "Jenkins", veracode: "Veracode" } as const;
+
+export class ApplyError extends Error {}
+
+/**
+ * Applies a draft import. Re-plans inside the transaction so the review can't be stale,
+ * and claims the run first so a double click can't apply it twice.
+ */
+export async function applyRun(db: Db, runId: string, today = new Date()) {
+  return db.$transaction(
+    async (tx) => {
+      const run = await tx.importRun.findUnique({ where: { id: runId } });
+      if (!run || run.status !== "draft") throw new ApplyError("This import was already applied or discarded.");
+      const claim = await tx.importRun.updateMany({ where: { id: runId, status: "draft" }, data: { status: "applied", appliedAt: today } });
+      if (claim.count !== 1) throw new ApplyError("This import was already applied or discarded.");
+
+      const { plan } = await planForRun(tx, run);
+      if (plan.mappingIssues.length) throw new ApplyError(plan.mappingIssues[0]);
+      if (plan.blocking) throw new ApplyError("Answer the questions about people first.");
+      const result = await writePlan(tx, plan, run.fileName, run.id, today);
+      await tx.importRun.update({ where: { id: runId }, data: { counts: { ...plan.counts, ...result } } });
+      return result;
+    },
+    { timeout: 120_000, maxWait: 10_000 },
+  );
+}
+
+async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, today: Date) {
+  // Opening dates are calendar days in the team's time zone.
+  const day = calendarDay(today);
+
+  // Business areas
+  const areas = await tx.businessArea.findMany();
+  const areaCodes = new Set(areas.map((a) => a.code.toLowerCase()));
+  let order = areas.reduce((m, a) => Math.max(m, a.sortOrder), -1);
+  const newAreaId = new Map<string, string>();
+  const ensureArea = async (name: string) => {
+    const key = name.toLowerCase();
+    if (newAreaId.has(key)) return newAreaId.get(key)!;
+    const found = areas.find((a) => a.name.toLowerCase() === key);
+    if (found) return found.id;
+    const code = makeCode(name, (c) => areaCodes.has(c.toLowerCase()));
+    areaCodes.add(code.toLowerCase());
+    order++;
+    const a = await tx.businessArea.create({ data: { name, code, color: AREA_COLORS[order % AREA_COLORS.length]!, sortOrder: order } });
+    newAreaId.set(key, a.id);
+    return a.id;
+  };
+  for (const name of plan.newAreas) await ensureArea(name);
+
+  // Technology: new entries, then the spellings learned during review.
+  const newTechId = new Map<string, string>();
+  for (const t of plan.newTech) {
+    const existing = await tx.technology.findUnique({ where: { name: t.name } });
+    const { family, version } = familyAndVersion(t.name);
+    newTechId.set(t.key, existing?.id ?? (await tx.technology.create({ data: { name: t.name, family, version, category: t.category, datesSource: "manual" } })).id);
+  }
+  for (const a of plan.techAliases) {
+    const t = await tx.technology.findUnique({ where: { id: a.techId }, select: { aliases: true } });
+    if (t && !t.aliases.some((x) => x.toLowerCase() === a.alias.toLowerCase())) await tx.technology.update({ where: { id: a.techId }, data: { aliases: { push: a.alias } } });
+  }
+
+  // People
+  const newPersonId = new Map<string, string>();
+  for (const p of plan.newPeople) newPersonId.set(p.key, (await tx.person.create({ data: { fullName: p.fullName } })).id);
+  const aliases = [
+    ...plan.personAliases,
+    ...plan.newPersonAliases.flatMap((a) => (newPersonId.has(a.newKey) ? [{ personId: newPersonId.get(a.newKey)!, alias: a.alias }] : [])),
+  ];
+  for (const a of aliases) {
+    const p = await tx.person.findUnique({ where: { id: a.personId }, select: { aliases: true, fullName: true } });
+    if (p && p.fullName.toLowerCase() !== a.alias.toLowerCase() && !p.aliases.some((x) => x.toLowerCase() === a.alias.toLowerCase()))
+      await tx.person.update({ where: { id: a.personId }, data: { aliases: { push: a.alias } } });
+  }
+  const personId = (a: Extract<Assignee, { person: unknown }>) => ("id" in a.person ? a.person.id : newPersonId.get(a.person.newKey)!);
+
+  // Data sources the links need (normally present from the reference data).
+  const sourceId: Record<string, string> = {};
+  for (const l of LINK_FIELDS) {
+    const s = await tx.dataSource.upsert({ where: { kind: l.source }, update: {}, create: { kind: l.source, name: SOURCE_NAME[l.source] } });
+    sourceId[l.kind] = s.id;
+  }
+
+  let added = 0;
+  let updated = 0;
+  for (const row of plan.rows) {
+    if (row.status !== "new" && row.status !== "update") continue;
+    const w = row.write!;
+    const areaId = w.area ? ("id" in w.area ? w.area.id : await ensureArea(w.area.newName)) : undefined;
+    const fields = {
+      code: w.code,
+      name: w.name,
+      ...(w.description !== undefined && { description: w.description }),
+      ...(areaId && { businessAreaId: areaId }),
+      ...(w.tier !== undefined && { tier: w.tier }),
+      ...(w.lifecycle && { lifecycle: w.lifecycle }),
+      ...(w.stack?.raw != null && { stackRaw: w.stack.raw }),
+      ...(w.restore && { archivedAt: null }),
+    };
+    const appId = w.appId
+      ? (await tx.application.update({ where: { id: w.appId }, data: fields })).id
+      : (await tx.application.create({ data: { ...fields, businessAreaId: areaId ?? (await ensureArea("Unassigned")) } })).id;
+    if (w.appId) updated++;
+    else added++;
+
+    for (const [role, list] of Object.entries(w.roles) as [Role, Assignee[]][]) await setRole(tx, appId, role, list, personId, day);
+
+    if (w.stack) {
+      const want = [...new Set(w.stack.techs.map((t) => ("id" in t ? t.id : newTechId.get(t.newKey)!)))];
+      const scope = w.stack.scope === "all" ? {} : { technology: { category: { in: w.stack.scope } } };
+      await tx.applicationTechnology.deleteMany({ where: { applicationId: appId, status: "current", technologyId: { notIn: want }, ...scope } });
+      await tx.applicationTechnology.createMany({ data: want.map((technologyId) => ({ applicationId: appId, technologyId, status: "current" as const })), skipDuplicates: true });
+    }
+
+    for (const [kind, ref] of Object.entries(w.links) as [keyof typeof w.links, string][]) {
+      const dataSourceId = sourceId[kind]!;
+      await tx.sourceLink.updateMany({ where: { applicationId: appId, linkKind: kind, status: "linked", NOT: { externalRef: ref } }, data: { status: "rejected", isPrimary: false } });
+      await tx.sourceLink.upsert({
+        where: { dataSourceId_linkKind_externalRef_applicationId: { dataSourceId, linkKind: kind, externalRef: ref, applicationId: appId } },
+        update: { status: "linked", isPrimary: true },
+        create: { dataSourceId, linkKind: kind, externalRef: ref, applicationId: appId, status: "linked", isPrimary: true },
+      });
+    }
+
+    await tx.activity.create({
+      data: {
+        applicationId: appId,
+        kind: "import",
+        summary: w.appId ? `Updated from ${fileName}: ${row.changes.map((c) => c.split(":")[0]).join(", ")}` : `Added from ${fileName}`,
+        actor: "Import",
+        detail: { runId, row: row.row, changes: row.changes },
+      },
+    });
+  }
+
+  await tx.activity.create({
+    data: {
+      kind: "import",
+      summary: `${fileName} imported: ${added} new, ${updated} updated${plan.newPeople.length ? `, ${plan.newPeople.length} new people` : ""}`,
+      actor: "Import",
+      detail: { runId },
+    },
+  });
+  return { added, updated };
+}
+
+/**
+ * Makes one role on one app match the sheet. People are kept, added or removed;
+ * open positions are matched by title so a re-import doesn't open duplicates.
+ */
+async function setRole(tx: Tx, applicationId: string, role: Role, list: Assignee[], personId: (a: Extract<Assignee, { person: unknown }>) => string, day: Date) {
+  const current = await tx.assignment.findMany({ where: { applicationId, role }, include: { position: true } });
+  const keep = new Set<string>();
+
+  for (const a of list) {
+    if ("person" in a) {
+      const id = personId(a);
+      const found = current.find((c) => c.personId === id);
+      if (found) {
+        keep.add(found.id);
+        if (found.isPrimary !== a.primary) await tx.assignment.update({ where: { id: found.id }, data: { isPrimary: a.primary } });
+      } else {
+        const created = await tx.assignment.create({ data: { applicationId, role, personId: id, isPrimary: a.primary } });
+        keep.add(created.id);
+      }
+    } else {
+      const found = current.find((c) => !keep.has(c.id) && c.positionId && c.position?.status === "open" && c.position.title.toLowerCase() === a.open.toLowerCase());
+      if (found) {
+        keep.add(found.id);
+        if (found.isPrimary !== a.primary) await tx.assignment.update({ where: { id: found.id }, data: { isPrimary: a.primary } });
+      } else {
+        const position = await tx.position.create({ data: { title: a.open, status: "open", openedOn: day } });
+        const created = await tx.assignment.create({ data: { applicationId, role, positionId: position.id, isPrimary: a.primary } });
+        keep.add(created.id);
+      }
+    }
+  }
+
+  for (const c of current) {
+    if (keep.has(c.id)) continue;
+    await tx.assignment.delete({ where: { id: c.id } });
+    // An open position the import created for this slot goes with it once nothing points to it.
+    if (c.positionId && c.position?.status === "open" && (await tx.assignment.count({ where: { positionId: c.positionId } })) === 0)
+      await tx.position.delete({ where: { id: c.positionId } });
+  }
+}

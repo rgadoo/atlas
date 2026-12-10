@@ -35,6 +35,8 @@ services:
       SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-true}
       # "Today" for support dates is the calendar date in this zone, e.g. ATLAS_TIMEZONE=America/Chicago.
       ATLAS_TIMEZONE: ${ATLAS_TIMEZONE:-UTC}
+      # Other names Atlas may be reached by, comma-separated (it answers only on localhost otherwise).
+      ATLAS_ALLOWED_HOSTS: ${ATLAS_ALLOWED_HOSTS:-}
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
@@ -67,6 +69,8 @@ services:
       DATABASE_URL: postgresql://atlas:atlas@db:5432/atlas
       WATCHPACK_POLLING: "true"
       ATLAS_TIMEZONE: ${ATLAS_TIMEZONE:-UTC}
+      # Other names Atlas may be reached by, comma-separated (it answers only on localhost otherwise).
+      ATLAS_ALLOWED_HOSTS: ${ATLAS_ALLOWED_HOSTS:-}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
       - "127.0.0.1:3001:3000"

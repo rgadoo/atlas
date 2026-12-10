@@ -61,14 +61,34 @@ export function avatarColor(name: string): string {
   return AV[h % AV.length]!;
 }
 
+/** "https://github.com/org/repo.git", "github.com/org/repo" or "org/repo" → "org/repo"; null if it is none of these. */
+export function repoRef(input: string): string | null {
+  const s = input
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
+  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s) ? s : null;
+}
+
 /** A linked repository as "org/repo": a bare name takes the org from the GitHub source's settings. */
 export function repoName(ref: string, sourceSettings: unknown): string {
-  if (ref.includes("/")) return ref;
+  const full = repoRef(ref);
+  if (full) return full;
   const org = (sourceSettings as { org?: unknown } | null)?.org;
-  return typeof org === "string" && org ? `${org}/${ref}` : ref;
+  return !ref.includes("/") && typeof org === "string" && org ? `${org}/${ref.trim()}` : ref;
 }
 
 /** Its github.com address, or null when the org is unknown. Only safe characters make a link. */
 export function repoUrl(name: string): string | null {
   return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name) ? `https://github.com/${name}` : null;
+}
+
+/** The link an app shows for one kind: the primary one, else the most recently changed. */
+export function primaryLink<T extends { linkKind: string; status: string; isPrimary: boolean; updatedAt: Date }>(links: T[], kind: string): T | null {
+  return (
+    links
+      .filter((l) => l.linkKind === kind && l.status === "linked")
+      .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || b.updatedAt.getTime() - a.updatedAt.getTime())[0] ?? null
+  );
 }

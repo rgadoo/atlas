@@ -59,6 +59,22 @@ describe("import plan", () => {
     expect(p.missing).toEqual([{ code: "IVR", name: "Phone Menu" }]);
   });
 
+  it("treats the same repository written another way as no change", () => {
+    const row = (repo: string) => [["Finance", "Billing Hub (BHB)", "1", "", "Sam Ortiz*, Riya Kapoor, Developer (Open)", ".NET 8, SQL Server 2019", "", repo]];
+    for (const repo of ["https://github.com/org/billing-hub.git", "billing-hub", "github.com/org/billing-hub/"]) {
+      const p = plan(row(repo));
+      expect(p.rows[0], repo).toMatchObject({ status: "same", changes: [] });
+      // The link already stored is kept as it is, not rewritten.
+      expect(p.rows[0]!.write?.links.repository).toBe("org/billing-hub");
+    }
+  });
+
+  it("stores a new github.com address as org/repo", () => {
+    const p = plan([["Finance", "Phone Menu (IVR)", "2", "", "", "", "", "https://github.com/org/phone-menu"]]);
+    expect(p.rows[0]!.changes).toContain("Repository: org/phone-menu");
+    expect(p.rows[0]!.write?.links.repository).toBe("org/phone-menu");
+  });
+
   it("lists every change to an existing app, matched by name when the sheet has no code", () => {
     const p = plan([["Finance", "billing hub", "Tier 2", "Uma Patel", "R. Kapoor*, TBD", ".NET 10, SQL 2019", "AWS", "org/billing-hub-v2"]]);
     expect(p.rows[0]!.status).toBe("update");

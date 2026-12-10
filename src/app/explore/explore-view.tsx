@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { AppTable } from "@/components/app-table";
+import { AppTable, tableColumns } from "@/components/app-table";
 import { SUPPORT_BAND, byAttention, type AppRow } from "@/lib/rows";
 
 export interface ExploreApp {
@@ -91,6 +91,8 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
     return [...m.entries()].sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0]));
   }, [visible, pivot]);
 
+  const cols = useMemo(() => tableColumns(visible.map((a) => a.row)), [visible]);
+
   // The focused app always comes from what is on screen: the most urgent one if nothing is picked.
   const sel = visible.find((a) => a.row.code === selected) ?? [...visible].sort((x, y) => byAttention(x.row, y.row))[0] ?? null;
 
@@ -124,34 +126,33 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
         </div>
       </div>
 
-      {!list && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="lbl mr-1">Colour</span>
-          <div className="flex rounded-[10px] border border-line bg-panel p-1" role="group" aria-label="Colour by">
-            {(["support", "tier", "lifecycle", "score"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mode === m}
-                disabled={m === "score" && !scoreReady}
-                title={m === "score" && !scoreReady ? "Appears once three or more apps are assessed" : undefined}
-                onClick={() => pick(m)}
-                className={`${seg(mode === m)} disabled:cursor-not-allowed disabled:text-[#5d6472]`}
-              >
-                {MODE_LABEL[m]}
-              </button>
-            ))}
-          </div>
-          <div className="ml-2 flex flex-wrap gap-1.5">
-            {swatches.map((s) => (
-              <button key={s.key} type="button" aria-pressed={only === s.key} onClick={() => setOnly(only === s.key ? null : s.key)} className={`chip cursor-pointer ${only === s.key ? "!border-ink" : ""}`}>
-                <span className="dot" style={s.color ? { background: s.color } : { border: "1px dashed var(--color-faint)" }} />
-                {s.label}
-              </button>
-            ))}
-          </div>
+      {/* Shown in both views: in List the swatches still filter, so their control must stay visible. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="lbl mr-1">{list ? "Show" : "Colour"}</span>
+        <div className="flex rounded-[10px] border border-line bg-panel p-1" role="group" aria-label="Colour by">
+          {(["support", "tier", "lifecycle", "score"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              disabled={m === "score" && !scoreReady}
+              title={m === "score" && !scoreReady ? "Appears once three or more apps are assessed" : undefined}
+              onClick={() => pick(m)}
+              className={`${seg(mode === m)} disabled:cursor-not-allowed disabled:text-[#5d6472]`}
+            >
+              {MODE_LABEL[m]}
+            </button>
+          ))}
         </div>
-      )}
+        <div className="ml-2 flex flex-wrap gap-1.5">
+          {swatches.map((s) => (
+            <button key={s.key} type="button" aria-pressed={only === s.key} onClick={() => setOnly(only === s.key ? null : s.key)} className={`chip cursor-pointer ${only === s.key ? "!border-ink" : ""}`}>
+              <span className="dot" style={s.color ? { background: s.color } : { border: "1px dashed var(--color-faint)" }} />
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="flex flex-wrap items-center gap-3 text-[13px] text-mute">
         {area && (
@@ -176,7 +177,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
                 {name}
                 <span className="text-[13px] font-normal text-faint">· {inGroup.length}</span>
               </h3>
-              <AppTable rows={inGroup.map((a) => a.row).sort(byAttention)} showArea={pivot !== "area"} />
+              <AppTable rows={inGroup.map((a) => a.row).sort(byAttention)} showArea={pivot !== "area"} cols={cols} />
             </section>
           ))}
         </div>
@@ -207,10 +208,10 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
                           aria-label={`${a.row.name}: ${label}${a.row.tier ? `, Tier ${a.row.tier}` : ""}`}
                           aria-pressed={on}
                           onClick={() => setSelected(a.row.code)}
-                          className={`flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full font-mono text-[10px] font-semibold transition-transform hover:scale-110 ${color ? "text-bg" : "border border-dashed border-[#4a5160] bg-[#1a1e25] text-ink-2"}`}
+                          className={`flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full font-mono ${a.row.code.length > 5 ? "text-[8.5px] tracking-tight" : "text-[10px]"} font-semibold transition-transform hover:scale-110 ${color ? "text-bg" : "border border-dashed border-[#4a5160] bg-[#1a1e25] text-ink-2"}`}
                           style={{ background: color ?? undefined, boxShadow: ring }}
                         >
-                          {a.row.code.slice(0, 5)}
+                          {bubbleCode(a.row.code)}
                         </button>
                       );
                     })}
@@ -227,6 +228,9 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
     </div>
   );
 }
+
+/** Codes up to 7 characters fit a bubble in a smaller font; longer ones are cut and marked. */
+const bubbleCode = (code: string) => (code.length <= 7 ? code : `${code.slice(0, 6)}…`);
 
 function Focus({ app }: { app: ExploreApp }) {
   const r = app.row;

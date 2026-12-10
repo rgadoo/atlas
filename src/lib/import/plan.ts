@@ -12,6 +12,7 @@
 import { z } from "zod";
 import type { Category, Lifecycle } from "./cells";
 import { isNone, looksAlike, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey, guessCategory } from "./cells";
+import { repoRef } from "@/lib/format";
 import { DEFAULT_TITLE, FIELD, ROLE_FIELDS, ROLE_LABEL, isField, type FieldKey, type Role } from "./fields";
 
 // ───────────────────────────── Inputs ─────────────────────────────
@@ -495,13 +496,17 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
 
     for (const l of LINK_FIELDS) {
       if (!has(l.field)) continue;
-      const ref = r.get(l.field).split("\n")[0]!.trim();
-      if (!ref || isNone(ref)) continue;
-      write.links[l.kind] = ref;
-      if (app) {
-        const current = app.links.filter((x) => x.kind === l.kind).map((x) => x.ref);
-        if (!current.includes(ref)) changes.push(`${l.label}: ${current.length ? `${current.join(", ")} → ` : ""}${ref}`);
-      } else changes.push(`${l.label}: ${ref}`);
+      const raw = r.get(l.field).split("\n")[0]!.trim();
+      if (!raw || isNone(raw)) continue;
+      // A github.com address is stored as "org/repo", the way the Edit links form stores it.
+      const ref = l.kind === "repository" ? (repoRef(raw) ?? raw) : raw;
+      const current = app ? app.links.filter((x) => x.kind === l.kind).map((x) => x.ref) : [];
+      // The same repository written another way is no change: a URL, or a bare name already linked with its org.
+      const known = current.find(
+        (c) => c === ref || (l.kind === "repository" && (repoRef(c) === ref || (!ref.includes("/") && c.toLowerCase().endsWith(`/${ref.toLowerCase()}`)))),
+      );
+      write.links[l.kind] = known ?? ref;
+      if (!known) changes.push(`${l.label}: ${current.length ? `${current.join(", ")} → ` : ""}${ref}`);
     }
 
     const status: RowPlan["status"] = !app ? "new" : changes.length ? "update" : "same";

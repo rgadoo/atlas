@@ -3,16 +3,31 @@ import { SUPPORT_BAND, type AppRow } from "@/lib/rows";
 
 const BAND_COLOR = { good: "var(--color-good)", watch: "var(--color-watch)", critical: "var(--color-critical)", not_assessed: "var(--color-na)" } as const;
 
+export interface TableColumns {
+  score: boolean;
+  devs: boolean;
+  repo: boolean;
+  owner: boolean;
+  manager: boolean;
+}
+
+/** Optional columns follow the data: each appears only once some app has it. */
+export function tableColumns(rows: AppRow[]): TableColumns {
+  return {
+    score: rows.some((r) => r.score !== null),
+    devs: rows.some((r) => r.developers > 0),
+    repo: rows.some((r) => r.repo),
+    owner: rows.some((r) => r.owner),
+    manager: rows.some((r) => r.manager),
+  };
+}
+
 /**
  * The list view of apps, used by Pulse, Explore and Applications.
- * Columns follow the data: Score, Developers and Repo appear only once some app has them.
+ * Pages showing one table per group pass `cols` worked out from all rows, so the tables line up.
  */
-export function AppTable({ rows, showArea = true }: { rows: AppRow[]; showArea?: boolean }) {
-  const score = rows.some((r) => r.score !== null);
-  const devs = rows.some((r) => r.developers > 0);
-  const repo = rows.some((r) => r.repo);
-  const owner = rows.some((r) => r.owner);
-  const manager = rows.some((r) => r.manager);
+export function AppTable({ rows, showArea = true, cols }: { rows: AppRow[]; showArea?: boolean; cols?: TableColumns }) {
+  const { score, devs, repo, owner, manager } = cols ?? tableColumns(rows);
   return (
     <div className="overflow-x-auto rounded-[14px] border border-line bg-panel">
       <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13.5px]">

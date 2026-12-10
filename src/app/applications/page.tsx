@@ -3,7 +3,7 @@ import { getPortfolio, getToday } from "@/lib/data";
 import type { AppSummary } from "@/lib/portfolio";
 import { appRow, appSupport, byAttention, coverage } from "@/lib/coverage";
 import { AppCard } from "@/components/app-card";
-import { AppTable, ViewToggle } from "@/components/app-table";
+import { AppTable, tableColumns, ViewToggle } from "@/components/app-table";
 import { Empty } from "@/components/ui";
 import { firstParam, plural } from "@/lib/format";
 
@@ -38,6 +38,7 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
     .filter(filter.test)
     .sort((a, b) => (cov.scoreReady ? (a.rating.score ?? 101) - (b.rating.score ?? 101) : 0) || byAttention(rows.get(a.code)!, rows.get(b.code)!));
   const areas = [...new Map(shown.map((a) => [a.area.code, a.area])).values()];
+  const cols = tableColumns(shown.map((a) => rows.get(a.code)!));
   /** This page with one parameter changed (null removes it) and the others kept. */
   const href = (change: { filter?: string | null; area?: string | null; tech?: string | null; view?: string | null }) => {
     const next = { filter: filter.key === "all" ? null : filter.key, area: areaParam, tech, view: list ? "list" : null, ...change };
@@ -105,7 +106,7 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
                 </Link>
               </div>
               {list ? (
-                <AppTable rows={inGroup.map((a) => rows.get(a.code)!)} showArea={false} />
+                <AppTable rows={inGroup.map((a) => rows.get(a.code)!)} showArea={false} cols={cols} />
               ) : (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
                   {inGroup.map((a) => (

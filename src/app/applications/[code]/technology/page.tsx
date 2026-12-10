@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getAppDetail, getToday } from "@/lib/data";
 import { LAYER } from "@/lib/portfolio";
-import { ago, daysBetween, fullDate, monthYear, plural, repoName } from "@/lib/format";
+import { ago, daysBetween, fullDate, monthYear, plural, primaryLink, repoName } from "@/lib/format";
 import { lastSupportDay, supportStatus, SUPPORT_LABEL } from "@/lib/scoring";
 import { Runway } from "@/components/runway";
 import { Panel, RepoLink } from "@/components/ui";
@@ -26,14 +26,14 @@ export default async function AppTechnologyPage({ params }: PageProps<"/applicat
   const fromYear = today.getUTCFullYear() - 2;
   // At least 3 years ahead, at most 8, so one mistyped date (say 2099) can't squash the chart.
   const toYear = Math.min(today.getUTCFullYear() + 8, Math.max(today.getUTCFullYear() + 3, ...years));
-  const repo = links.find((l) => l.linkKind === "repository" && l.status === "linked");
+  const repo = primaryLink(links, "repository");
 
   const statusText = (s: (typeof current)[number]) => {
     const st = supportStatus(s, today);
     const last = lastSupportDay(s);
     if (st === "ended") return { text: `Ended ${monthYear(last!)}`, cls: "chip chip-risk" };
     if (st === "cliff") return { text: `Ends ${monthYear(last!)}`, cls: "chip chip-warn" };
-    if (st === "security_only") return { text: `Security fixes to ${monthYear(last!)}`, cls: "chip chip-warn" };
+    if (st === "security_only") return { text: `Security fixes to ${monthYear(last!)}`, cls: "chip" };
     if (st === "full") return { text: `Supported to ${monthYear(last!)}`, cls: "chip chip-ok" };
     if (st === "note") return { text: s.supportNote ?? SUPPORT_LABEL.note, cls: "chip border-dashed text-mute" };
     return { text: "Support dates unknown", cls: "chip border-dashed text-mute" };

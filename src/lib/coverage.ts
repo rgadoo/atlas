@@ -52,16 +52,20 @@ export function coverage(apps: AppSummary[]): Coverage {
 
 // ───────────────────────────── Support status per app ─────────────────────────────
 
-/** The app's worst support status across its current stack; "unknown" when no part has an end date. */
-export function appSupport(app: AppSummary, today: Date): { band: SupportBand; detail: string | null; date: Date | null } {
+/**
+ * The app's worst support status across its current stack; "unknown" when no part has an end date.
+ * "soon" means patches stop within the cliff window. A part that only gets security fixes, but gets
+ * them for longer than that, is still patched, so it counts as supported.
+ */
+export function appSupport(app: Pick<AppSummary, "stack">, today: Date): { band: SupportBand; detail: string | null; date: Date | null } {
   let soon: { name: string; date: Date } | null = null;
   let ok = false;
   for (const s of app.stack.filter((x) => x.status === "current")) {
     const st = supportStatus(s, today);
     const last = lastSupportDay(s);
     if (st === "ended") return { band: "ended", detail: s.name, date: last };
-    if ((st === "cliff" || st === "security_only") && last && (!soon || last < soon.date)) soon = { name: s.name, date: last };
-    if (st === "full") ok = true;
+    if (st === "cliff" && last && (!soon || last < soon.date)) soon = { name: s.name, date: last };
+    if (st === "full" || st === "security_only") ok = true;
   }
   if (soon) return { band: "soon", detail: soon.name, date: soon.date };
   return { band: ok ? "ok" : "unknown", detail: null, date: null };

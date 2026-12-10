@@ -17,8 +17,8 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
   const hosting = current.filter((s) => s.category === "hosting").map((s) => s.name);
   const sup = appSupport(app, today);
   const named = new Set(app.people.filter((p) => !p.open).map((p) => p.personId)).size;
-  // Health appears once any tool has something to say about this app.
-  const hasHealth = links.some((l) => l.status === "linked") || signals.size > 0;
+  // Health appears once any tool has something to say about this app, or it has a score to explain.
+  const hasHealth = links.some((l) => l.status === "linked") || signals.size > 0 || app.rating.score !== null;
 
   const tabs: AppTab[] = [
     { sub: "", label: "Overview" },

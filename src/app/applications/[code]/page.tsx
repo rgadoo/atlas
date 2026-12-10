@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAppDetail, getToday } from "@/lib/data";
-import { ago, appHref, fullDate, monthYear, repoName } from "@/lib/format";
+import { ago, appHref, fullDate, monthYear, primaryLink, repoName } from "@/lib/format";
+import { shownLinks } from "@/lib/links";
 import { FACTOR_LABEL, lastSupportDay, supportStatus, type Factors } from "@/lib/scoring";
 import { Avatar, Panel, RepoLink } from "@/components/ui";
 import { LinksForm } from "./links-form";
@@ -40,10 +41,10 @@ export default async function AppOverviewPage({ params }: PageProps<"/applicatio
   const lead = app.people.find((p) => p.role === "developer" && p.isPrimary && !p.open);
   if (lead) keyPeople.push({ ...lead, label: "Lead developer" });
 
-  const linked = (kind: string) => links.find((l) => l.linkKind === kind && l.status === "linked") ?? null;
-  const repo = linked("repository");
-  const pipeline = linked("pipeline");
-  const scan = linked("security_profile");
+  const repo = primaryLink(links, "repository");
+  const pipeline = primaryLink(links, "pipeline");
+  const scan = primaryLink(links, "security_profile");
+  const shown = shownLinks(links);
   const suggested = links.filter((l) => l.status === "suggested").length;
   const factors = (Object.entries(app.rating.factors) as [keyof Factors, number | null][]).filter(([, v]) => v !== null);
   const hosting = current.filter((s) => s.category === "hosting").map((s) => s.name);
@@ -130,9 +131,10 @@ export default async function AppOverviewPage({ params }: PageProps<"/applicatio
             <div className="flex flex-wrap gap-2">
               {current.map((s) => {
                 const st = supportStatus(s, today);
-                const cls = st === "ended" ? "chip chip-risk" : st === "cliff" || st === "security_only" ? "chip chip-warn" : st === "full" ? "chip chip-ok" : "chip border-dashed text-mute";
+                // Amber means "stops being patched within a year"; security-only support for longer is still patched.
+                const cls = st === "ended" ? "chip chip-risk" : st === "cliff" ? "chip chip-warn" : st === "full" ? "chip chip-ok" : st === "security_only" ? "chip" : "chip border-dashed text-mute";
                 return (
-                  <span key={s.id} className={cls} title={st === "note" ? (s.supportNote ?? "") : undefined}>
+                  <span key={s.id} className={cls} title={st === "note" ? (s.supportNote ?? "") : st === "security_only" ? "Security fixes only" : undefined}>
                     {s.name}
                   </span>
                 );
@@ -173,7 +175,7 @@ export default async function AppOverviewPage({ params }: PageProps<"/applicatio
             </Link>
           )}
           {!repo && !pipeline && !scan && <p className="mt-1 text-[12.5px] text-faint">Linking these turns on the Health tab: commits, builds and scan results.</p>}
-          <LinksForm key={`${repo?.externalRef}|${pipeline?.externalRef}|${scan?.externalRef}`} appId={app.id} repository={repo ? repoName(repo.externalRef, repo.dataSource.settings) : ""} pipeline={pipeline?.externalRef ?? ""} security={scan?.externalRef ?? ""} />
+          <LinksForm key={`${shown.repository}|${shown.pipeline}|${shown.security}`} appId={app.id} values={shown} />
         </Panel>
       </div>
     </div>

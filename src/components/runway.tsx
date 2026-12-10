@@ -39,20 +39,20 @@ export function Runway({ rows, today, from, to, labelWidth = 190, rightWidth = 1
           const ended = st === "ended";
           const label =
             st === "note" ? r.supportNote : st === "unknown" ? "Confirm vendor support" : ended ? `Ended ${monthYear(last!)}` : r.target ? `Supported to ${monthYear(last!)}` : st === "cliff" ? `Ends ${monthYear(last!)}` : r.supportEnd && r.supportEnd < today ? `Extended to ${monthYear(last!)}` : `Supported to ${monthYear(last!)}`;
-          const color = st === "note" ? "text-faint" : st === "unknown" ? "text-watch" : ended ? "text-critical" : r.target ? "text-accent" : st === "cliff" || (r.supportEnd && r.supportEnd < today) ? "text-watch" : "text-good";
+          const color = st === "note" ? "text-faint" : st === "unknown" ? "text-watch" : ended ? "text-critical" : r.target ? "text-accent-ink" : st === "cliff" || (r.supportEnd && r.supportEnd < today) ? "text-watch" : "text-good";
           return (
             <div key={r.key} className="flex items-center py-1.5">
               <div style={{ width: labelWidth }} className="flex-none pr-3">
                 <div className="text-[14px] font-medium">{r.name}</div>
                 {r.sub && <div className="truncate text-[12px] text-mute">{r.sub}</div>}
               </div>
-              <div className="relative h-7 flex-1 rounded-md bg-[#0f1216]">
+              <div className="relative h-7 flex-1 rounded-md bg-well">
                 {last && !r.target && (
                   <>
                     {/* With only a security end date, the whole span is drawn as supported. Min width keeps very old end dates visible. */}
                     <div
                       className="absolute top-1.5 h-4 min-w-[3px] rounded-l"
-                      style={{ left: 0, width: x(ended ? last : (r.supportEnd ?? last)), background: ended ? "#c4574b" : "#2f6f99" }}
+                      style={{ left: 0, width: x(ended ? last : (r.supportEnd ?? last)), background: ended ? "var(--color-bar-end)" : "var(--color-bar-ok)" }}
                     />
                     {r.supportEnd && r.securityEnd && r.securityEnd > r.supportEnd && !ended && (
                       <div className="absolute top-1.5 h-4 rounded-r" style={{ left: x(r.supportEnd), width: `calc(${x(r.securityEnd)} - ${x(r.supportEnd)})`, background: stripes }} />

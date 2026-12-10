@@ -42,11 +42,11 @@ export default async function TechnologyPage() {
       <PageHeader eyebrow="Technology" title="Support runway" sub="Every technology in the portfolio against its vendor support dates. Click a count to see the apps." />
 
       <div className="mb-5 grid grid-cols-3 gap-4">
-        <div className="panel bg-gradient-to-br from-[#241513] to-panel p-5">
+        <div className="panel bg-gradient-to-br from-risk-soft to-panel p-5">
           <div className="lbl">Out of support now</div>
           <div className="mt-2 text-[15px] text-ink-2"><span className="mr-1 text-[32px] font-semibold text-ink">{endedApps.size}</span> {endedApps.size === 1 ? "app" : "apps"} on {plural(endedTech.length, "technology", "technologies")}</div>
         </div>
-        <div className="panel bg-gradient-to-br from-[#231c10] to-panel p-5">
+        <div className="panel bg-gradient-to-br from-warn-soft to-panel p-5">
           <div className="lbl">Cliff in the next 12 months</div>
           <div className="mt-2 text-[15px] text-ink-2"><span className="mr-1 text-[32px] font-semibold text-ink">{cliffApps.size}</span> {cliffApps.size === 1 ? "app" : "apps"} · {cliffTech.map((t) => t.name).join(", ") || "none"}</div>
         </div>
@@ -58,9 +58,9 @@ export default async function TechnologyPage() {
 
       <section className="panel p-6">
         <div className="mb-3 flex gap-5 text-[12.5px] text-mute">
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-[#2f6f99]" />Full support</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-bar-ok" />Full support</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: "repeating-linear-gradient(135deg,#d99a2b 0 4px,#6b4a14 4px 8px)" }} />Security fixes only</span>
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-[#c4574b]" />Already ended</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-bar-end" />Already ended</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm border border-dashed border-accent" />Upgrade target</span>
         </div>
         {GROUPS.map((g) => {

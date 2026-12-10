@@ -39,8 +39,8 @@ export default async function ImportPage() {
       <PageHeader eyebrow="Import" title="Bring in your inventory" sub="Load the app spreadsheet you already have. Atlas cleans it up and shows every change before saving." />
 
       {shell.isSample && (
-        <div className="mb-5 rounded-[14px] border border-[#5a4320] bg-[#2a2114] p-4 text-[13.5px] text-[#ffd99a]">
-          <div className="font-semibold text-[#ffc56e]">The fictional sample is loaded</div>
+        <div className="mb-5 rounded-[14px] border border-warn-line bg-warn-bg p-4 text-[13.5px] text-warn-ink">
+          <div className="font-semibold text-warn-ink">The fictional sample is loaded</div>
           <p className="mt-1 leading-relaxed">
             Importing now mixes your apps with made-up ones. To start from an empty database, add <code className="kbd">SEED_SAMPLE_DATA=false</code> to the <code className="kbd">.env</code> next to
             docker-compose.yml, then run <code className="kbd">docker compose run --rm tools npx prisma migrate reset --force</code> and <code className="kbd">docker compose up -d app</code>.
@@ -51,7 +51,7 @@ export default async function ImportPage() {
       <div className="mb-5 grid grid-cols-4 gap-3">
         {STEPS.map((s) => (
           <div key={s.n} className="panel p-4">
-            <span className="flex size-7 items-center justify-center rounded-full bg-raise font-mono text-[12px] text-accent">{s.n}</span>
+            <span className="flex size-7 items-center justify-center rounded-full bg-raise font-mono text-[12px] text-accent-ink">{s.n}</span>
             <div className="mt-3 text-[15px] font-semibold">{s.title}</div>
             <p className="mt-1 text-[13px] leading-snug text-mute">{s.body}</p>
           </div>
@@ -76,7 +76,7 @@ export default async function ImportPage() {
                     return (
                       <tr key={r.id} className="border-b border-line last:border-0">
                         <td className="py-2.5 pr-3">
-                          <Link href={`/import/${r.id}`} className="font-medium hover:text-accent">{r.fileName}</Link>
+                          <Link href={`/import/${r.id}`} className="font-medium hover:text-accent-ink">{r.fileName}</Link>
                         </td>
                         <td className="py-2.5 pr-3"><span className={STATUS[r.status]}>{STATUS_LABEL[r.status]}</span></td>
                         <td className="py-2.5 pr-3 text-mute">{r.status === "applied" && c ? `${c.added ?? 0} new · ${c.updated ?? 0} updated` : ""}</td>

@@ -37,7 +37,7 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
       </div>
 
       <header className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
-        <span className="flex h-14 min-w-14 flex-none items-center justify-center rounded-2xl border border-[#2c3350] bg-[#1b1f33] px-2 font-mono text-[14px] font-semibold text-[#9aa6ff]">{app.code}</span>
+        <span className="flex h-14 min-w-14 flex-none items-center justify-center rounded-2xl border border-code-line bg-code-bg px-2 font-mono text-[14px] font-semibold text-code-ink">{app.code}</span>
         <div className="min-w-0 flex-[1_1_360px]">
           <h1 className="text-[30px] leading-tight font-semibold tracking-tight">{app.name}</h1>
           <div className="mt-2 flex flex-wrap gap-2">

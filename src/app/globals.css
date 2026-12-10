@@ -23,10 +23,104 @@
   --color-critical: #ff6b5a;
   --color-na: #4a5160;
   --color-active: #4ade80;
+
+  /* Text and links in the accent colour (the accent itself is a fill colour). */
+  --color-accent-ink: #c6f432;
+  --color-accent-ink-2: #e2ff8f;
+  --color-accent-bg: #151a0c;
+  --color-accent-line: #4f6214;
+
+  /* Insets, chips and tracks. */
+  --color-well: #0f1216;
+  --color-chip: #1a1e25;
+  --color-track: #262b33;
+  --color-disabled: #5d6472;
+  --color-neutral-bar: #3a404b;
+  /* Text on a status fill (red, amber, blue squares and bubbles): dark here, white in the light theme. */
+  --color-on-fill: #0b0d10;
+  /* Text on a bright fill (the lime accent, avatars, tier colours): dark in both themes. */
+  --color-on-bright: #0b0d10;
+
+  /* Status tints: chip background, chip border, chip text, and a softer panel tint. */
+  --color-risk-bg: #2a1715;
+  --color-risk-line: #5a2a26;
+  --color-risk-ink: #ff8a7c;
+  --color-risk-soft: #1d1211;
+  --color-warn-bg: #2a2114;
+  --color-warn-line: #5a4320;
+  --color-warn-ink: #ffc56e;
+  --color-warn-soft: #1d180f;
+  --color-ok-bg: #132630;
+  --color-ok-line: #1f4a5c;
+  --color-ok-ink: #7fd3ff;
+
+  /* App code tiles. */
+  --color-code-bg: #1b1f33;
+  --color-code-line: #2c3350;
+  --color-code-ink: #9aa6ff;
+
+  /* Support runway bars. */
+  --color-bar-ok: #2f6f99;
+  --color-bar-end: #c4574b;
 }
 
 :root {
   color-scheme: dark;
+}
+
+/* Light theme, the default: data-theme="light" on <html> unless dark was picked with the toggle. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-bg: #f5f6f8;
+  --color-panel: #ffffff;
+  --color-panel-2: #f9fafb;
+  --color-raise: #eef0f3;
+  --color-line: #e3e6eb;
+  --color-line-2: #d3d8df;
+  --color-ink: #14171c;
+  --color-ink-2: #2e3440;
+  --color-mute: #565e6c;
+  --color-faint: #6b7280;
+  --color-accent: #b5e61d;
+  --color-accent-2: #a6d414;
+
+  --color-good: #0284c7;
+  --color-watch: #c2660a;
+  --color-critical: #dc2626;
+  --color-na: #c3c8d0;
+  --color-active: #16a34a;
+
+  --color-on-fill: #ffffff;
+
+  --color-accent-ink: #4d7c0f;
+  --color-accent-ink-2: #365314;
+  --color-accent-bg: #f4fbe3;
+  --color-accent-line: #c2df7a;
+
+  --color-well: #f2f4f7;
+  --color-chip: #f3f4f6;
+  --color-track: #e3e6eb;
+  --color-disabled: #b0b6c0;
+  --color-neutral-bar: #c3c8d0;
+
+  --color-risk-bg: #fef2f2;
+  --color-risk-line: #fbc9c4;
+  --color-risk-ink: #b91c1c;
+  --color-risk-soft: #fff6f5;
+  --color-warn-bg: #fffbeb;
+  --color-warn-line: #f5d49a;
+  --color-warn-ink: #a35207;
+  --color-warn-soft: #fffaf0;
+  --color-ok-bg: #eff8ff;
+  --color-ok-line: #b6dcf7;
+  --color-ok-ink: #0369a1;
+
+  --color-code-bg: #eef0ff;
+  --color-code-line: #cdd2f6;
+  --color-code-ink: #4651c9;
+
+  --color-bar-ok: #6fb0dc;
+  --color-bar-end: #e07467;
 }
 
 body {
@@ -43,28 +137,28 @@ body {
     @apply text-[11px] font-medium tracking-[0.08em] text-faint uppercase;
   }
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-line-2 bg-[#1a1e25] px-[9px] py-[3px] text-xs leading-[18px] whitespace-nowrap text-ink-2;
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line-2 bg-chip px-[9px] py-[3px] text-xs leading-[18px] whitespace-nowrap text-ink-2;
   }
   .chip-risk {
-    @apply border-[#5a2a26] bg-[#2a1715] text-[#ff8a7c];
+    @apply border-risk-line bg-risk-bg text-risk-ink;
   }
   .chip-warn {
-    @apply border-[#5a4320] bg-[#2a2114] text-[#ffc56e];
+    @apply border-warn-line bg-warn-bg text-warn-ink;
   }
   .chip-ok {
-    @apply border-[#1f4a5c] bg-[#132630] text-[#7fd3ff];
+    @apply border-ok-line bg-ok-bg text-ok-ink;
   }
   .chip-accent {
-    @apply border-[#4f6214] bg-[#1d230c] text-accent;
+    @apply border-accent-line bg-accent-bg text-accent-ink;
   }
   .btn {
     @apply inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-line-2 bg-panel-2 px-3.5 py-2 text-[13.5px] text-ink hover:bg-raise;
   }
   .btn-pri {
-    @apply border-transparent bg-accent font-semibold text-bg hover:bg-accent-2;
+    @apply border-transparent bg-accent font-semibold text-on-bright hover:bg-accent-2;
   }
   .link {
-    @apply text-accent hover:text-accent-2;
+    @apply text-accent-ink hover:text-accent-ink-2;
   }
   .dot {
     @apply inline-block size-2 flex-none rounded-full;

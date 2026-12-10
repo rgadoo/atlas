@@ -25,7 +25,7 @@ export function UploadForm() {
             setName(e.dataTransfer.files[0]!.name);
           }
         }}
-        className={`flex min-h-[220px] flex-1 cursor-pointer flex-col items-center justify-center rounded-[14px] border border-dashed p-8 text-center transition-colors ${over ? "border-accent bg-[#151a0c]" : "border-line-2 hover:border-faint"}`}
+        className={`flex min-h-[220px] flex-1 cursor-pointer flex-col items-center justify-center rounded-[14px] border border-dashed p-8 text-center transition-colors ${over ? "border-accent bg-accent-bg" : "border-line-2 hover:border-faint"}`}
       >
         <input
           type="file"
@@ -34,14 +34,14 @@ export function UploadForm() {
           className="sr-only"
           onChange={(e) => setName(e.target.files?.[0]?.name ?? null)}
         />
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-accent" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-accent-ink" aria-hidden="true">
           <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <div className="mt-3 text-[17px] font-semibold">{name ?? "Drop your inventory here, or click to choose"}</div>
         <p className="mt-1 text-[13.5px] text-mute">{name ? "Ready to read. Nothing is saved until you apply the review." : ".xlsx or .csv, up to 5 MB. Nothing is saved until you apply the review."}</p>
       </label>
       {state.error && (
-        <p role="alert" className="mt-3 rounded-[10px] border border-[#5a2a26] bg-[#2a1715] px-3.5 py-2.5 text-[13.5px] text-[#ff8a7c]">
+        <p role="alert" className="mt-3 rounded-[10px] border border-risk-line bg-risk-bg px-3.5 py-2.5 text-[13.5px] text-risk-ink">
           {state.error}
         </p>
       )}

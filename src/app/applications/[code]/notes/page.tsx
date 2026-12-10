@@ -20,7 +20,7 @@ export default async function AppNotesPage({ params }: PageProps<"/applications/
           ) : (
             <div className="flex flex-col gap-2.5">
               {notes.map((n) => (
-                <div key={n.id} className="rounded-[10px] bg-[#0f1216] p-3">
+                <div key={n.id} className="rounded-[10px] bg-well p-3">
                   <div className="mb-1.5 flex items-center gap-2">
                     <span className={`chip capitalize ${n.kind === "question" ? "chip-warn" : n.kind === "risk" ? "chip-risk" : ""}`}>{n.kind}</span>
                     <span className="font-mono text-[11.5px] text-faint">{dayMonth(n.createdAt)}</span>

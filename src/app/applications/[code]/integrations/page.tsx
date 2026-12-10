@@ -42,7 +42,7 @@ export default async function AppIntegrationsPage({ params }: PageProps<"/applic
                 {list.map((f) => (
                   <li key={f.id} className="border-b border-line py-2.5 last:border-0">
                     <div className="text-[14px] font-medium">
-                      {f.otherCode ? <Link href={appHref(f.otherCode)} className="hover:text-accent">{f.other}</Link> : f.other}
+                      {f.otherCode ? <Link href={appHref(f.otherCode)} className="hover:text-accent-ink">{f.other}</Link> : f.other}
                     </div>
                     <div className="mt-0.5 text-[12.5px] text-mute">{f.detail}</div>
                   </li>

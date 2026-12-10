@@ -6,7 +6,7 @@ import { appHref, firstParam } from "@/lib/format";
 import { PageHeader } from "@/components/ui";
 
 const METHOD: Record<string, string> = { rest_api: "REST API", file: "File", sftp: "SFTP", database_link: "DB link", message_queue: "Queue", other: "Other" };
-const METHOD_COLOR: Record<string, string> = { rest_api: "#4cc2ff", file: "#ffb547", sftp: "#c6f432", database_link: "#ff6b5a", message_queue: "#b392ff", other: "#8a93a3" };
+const METHOD_COLOR: Record<string, string> = { rest_api: "var(--color-good)", file: "var(--color-watch)", sftp: "var(--color-accent-ink)", database_link: "var(--color-critical)", message_queue: "#b392ff", other: "#8a93a3" };
 
 export default async function IntegrationsPage({ searchParams }: PageProps<"/integrations">) {
   await connection();
@@ -69,9 +69,9 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                 const dim = focus && !rows.some((r) => hit(r) && (side === "l" ? r.from.key === n.key : r.to.key === n.key));
                 const body = (
                   <g opacity={dim ? 0.3 : 1}>
-                    <rect x={x} y={y - 13} width={250} height={26} rx={8} fill={n.external ? "#0b0d10" : "#191d24"} stroke={n.external ? "#4a5160" : "#2a2f38"} strokeDasharray={n.external ? "4 3" : undefined} />
-                    {n.code && <text x={x + 10} y={y + 4} fontSize="10.5" fontFamily="var(--font-geist-mono)" fill="#9aa6ff">{n.code}</text>}
-                    <text x={x + (n.code ? 50 : 10)} y={y + 4} fontSize="12.5" fill="#e8eaee">{n.label.length > 26 ? `${n.label.slice(0, 25)}…` : n.label}</text>
+                    <rect x={x} y={y - 13} width={250} height={26} rx={8} fill={n.external ? "var(--color-bg)" : "var(--color-raise)"} stroke={n.external ? "var(--color-na)" : "var(--color-line-2)"} strokeDasharray={n.external ? "4 3" : undefined} />
+                    {n.code && <text x={x + 10} y={y + 4} fontSize="10.5" fontFamily="var(--font-geist-mono)" fill="var(--color-code-ink)">{n.code}</text>}
+                    <text x={x + (n.code ? 50 : 10)} y={y + 4} fontSize="12.5" fill="var(--color-ink)">{n.label.length > 26 ? `${n.label.slice(0, 25)}…` : n.label}</text>
                   </g>
                 );
                 return n.code ? <Link key={`${side}${n.key}`} href={`/integrations?focus=${encodeURIComponent(n.code)}`} aria-label={`Show flows for ${n.label}`}>{body}</Link> : <g key={`${side}${n.key}`}>{body}</g>;
@@ -94,8 +94,8 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               <tbody>
                 {rows.filter(hit).map(({ f, from, to }) => (
                   <tr key={f.id} className="border-b border-line last:border-0">
-                    <td className="py-2.5 pr-3">{from.code ? <Link className="hover:text-accent" href={appHref(from.code)}>{from.label}</Link> : <span className="text-mute">{from.label}</span>}</td>
-                    <td className="pr-3">{to.code ? <Link className="hover:text-accent" href={appHref(to.code)}>{to.label}</Link> : <span className="text-mute">{to.label}</span>}</td>
+                    <td className="py-2.5 pr-3">{from.code ? <Link className="hover:text-accent-ink" href={appHref(from.code)}>{from.label}</Link> : <span className="text-mute">{from.label}</span>}</td>
+                    <td className="pr-3">{to.code ? <Link className="hover:text-accent-ink" href={appHref(to.code)}>{to.label}</Link> : <span className="text-mute">{to.label}</span>}</td>
                     <td className="pr-3 whitespace-nowrap"><span className="flex items-center gap-1.5"><span className="dot" style={{ background: METHOD_COLOR[f.method] }} />{METHOD[f.method]}</span></td>
                     <td className="pr-3 whitespace-nowrap text-ink-2">{f.frequency || "—"}</td>
                     <td className="pr-3 text-ink-2">{f.dataTags.join(", ") || "—"}</td>

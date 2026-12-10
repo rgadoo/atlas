@@ -42,7 +42,7 @@ export default async function AppTechnologyPage({ params }: PageProps<"/applicat
   return (
     <div className="flex flex-col gap-5">
       {ended && (
-        <div className="flex items-start gap-3 rounded-[14px] border border-[#5a2a26] bg-[#1d1211] px-5 py-4 text-[14.5px]">
+        <div className="flex items-start gap-3 rounded-[14px] border border-risk-line bg-risk-soft px-5 py-4 text-[14.5px]">
           <span className="dot mt-2 bg-critical" />
           <span>
             <b className="text-critical">{ended.name} reached end of support on {fullDate(lastSupportDay(ended)!)}</b>, {plural(Math.max(0, daysBetween(lastSupportDay(ended)!, today)), "day")} ago. No security patches since.
@@ -72,7 +72,7 @@ export default async function AppTechnologyPage({ params }: PageProps<"/applicat
             })}
           </div>
         )}
-        {target && <p className="mt-3 text-[13px] text-mute">Planned upgrade: <span className="text-accent">{target.name}</span></p>}
+        {target && <p className="mt-3 text-[13px] text-mute">Planned upgrade: <span className="text-accent-ink">{target.name}</span></p>}
       </Panel>
 
       {runwayRows.length >= 2 && (

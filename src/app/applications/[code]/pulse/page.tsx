@@ -128,9 +128,9 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
                   {buildDetail.stages.map((st) => {
                     const c = st.result === "passed" ? "border-t-active" : st.result === "failed" ? "border-t-critical" : "border-t-na";
                     return (
-                      <div key={st.name} className={`rounded-[10px] border-t-2 bg-[#0f1216] p-3 ${c}`}>
+                      <div key={st.name} className={`rounded-[10px] border-t-2 bg-well p-3 ${c}`}>
                         <div className="flex items-center gap-2 text-[14px] font-medium">
-                          <span className={`flex size-4 items-center justify-center rounded-full text-[10px] text-bg ${st.result === "passed" ? "bg-active" : st.result === "failed" ? "bg-critical" : "bg-na"}`}>
+                          <span className={`flex size-4 items-center justify-center rounded-full text-[10px] text-on-fill ${st.result === "passed" ? "bg-active" : st.result === "failed" ? "bg-critical" : "bg-na"}`}>
                             {st.result === "passed" ? "✓" : st.result === "failed" ? "!" : "…"}
                           </span>
                           {st.name}
@@ -177,8 +177,8 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
                   {!findings && <Empty>No Veracode profile linked.</Empty>}
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 self-start">
-                  <div className="rounded-[10px] bg-[#0f1216] p-3"><div className="lbl">Dependabot</div><div className="mt-1 text-[14px]">{deps ? <>{deps.valueNum} · <span className="text-critical">{depsDetail?.critical ?? 0} critical</span></> : "—"}</div></div>
-                  <div className="rounded-[10px] bg-[#0f1216] p-3"><div className="lbl">Secret scanning</div><div className={`mt-1 text-[14px] ${n(M.secretsExposed) ? "text-critical" : "text-active"}`}>{n(M.secretsExposed) ?? "—"} exposed</div></div>
+                  <div className="rounded-[10px] bg-well p-3"><div className="lbl">Dependabot</div><div className="mt-1 text-[14px]">{deps ? <>{deps.valueNum} · <span className="text-critical">{depsDetail?.critical ?? 0} critical</span></> : "—"}</div></div>
+                  <div className="rounded-[10px] bg-well p-3"><div className="lbl">Secret scanning</div><div className={`mt-1 text-[14px] ${n(M.secretsExposed) ? "text-critical" : "text-active"}`}>{n(M.secretsExposed) ?? "—"} exposed</div></div>
                 </div>
               </div>
             ) : (
@@ -188,8 +188,8 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
 
           <Section title="Deployments & delivery" source="Jenkins + GitHub" phase="Phase 2" right="DORA metrics">
             {deploy ? (
-              <div className="rounded-[10px] border border-[#4f6214] bg-[#151a0c] p-3 text-[14px]">
-                <div className="lbl text-accent">Prod</div>
+              <div className="rounded-[10px] border border-accent-line bg-accent-bg p-3 text-[14px]">
+                <div className="lbl text-accent-ink">Prod</div>
                 <div className="font-mono text-[16px]">{deploy.valueText}</div>
                 <div className="text-[12.5px] text-mute">{deployedLabel ?? ""}</div>
               </div>
@@ -252,7 +252,7 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
                   const st = (r.sig?.status ?? "none") as Tone;
                   return (
                     <li key={r.key} className="flex items-center gap-2.5">
-                      <span className={`flex size-[18px] flex-none items-center justify-center rounded-full text-[11px] text-bg ${st === "ok" ? "bg-active" : st === "warn" ? "bg-watch" : st === "risk" ? "bg-critical" : "bg-na"}`}>
+                      <span className={`flex size-[18px] flex-none items-center justify-center rounded-full text-[11px] text-on-fill ${st === "ok" ? "bg-active" : st === "warn" ? "bg-watch" : st === "risk" ? "bg-critical" : "bg-na"}`}>
                         {st === "ok" ? "✓" : st === "warn" ? "!" : st === "risk" ? "×" : "·"}
                       </span>
                       {r.label}

@@ -67,7 +67,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
                   {events.map((e) => (
                     <li key={e.id} className="flex gap-3 py-2.5 text-[13.5px]">
                       {e.application && !e.application.archivedAt ? (
-                        <Link href={appHref(e.application.code)} className="w-[260px] flex-none truncate font-medium hover:text-accent">{e.application.name}</Link>
+                        <Link href={appHref(e.application.code)} className="w-[260px] flex-none truncate font-medium hover:text-accent-ink">{e.application.name}</Link>
                       ) : (
                         <span className="w-[260px] flex-none truncate font-medium">{e.application?.name}</span>
                       )}
@@ -99,7 +99,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
     <div className="pb-24">
       <PageHeader eyebrow="Import · review" title={run.fileName} sub={`Uploaded ${ago(run.createdAt, today)}. Nothing in Atlas has changed yet.`} right={<Link href="/import" className="btn">All imports</Link>} />
 
-      {error && <p role="alert" className="mb-5 rounded-[10px] border border-[#5a2a26] bg-[#2a1715] px-3.5 py-2.5 text-[13.5px] text-[#ff8a7c]">{error}</p>}
+      {error && <p role="alert" className="mb-5 rounded-[10px] border border-risk-line bg-risk-bg px-3.5 py-2.5 text-[13.5px] text-risk-ink">{error}</p>}
 
       {/* ── Columns ── */}
       <Panel title="1 · Columns" sub="What each column in your sheet holds. Atlas remembers your choices for the next upload." className="mb-5">
@@ -189,7 +189,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
                     <h3 className="lbl mb-2">Is this someone already known?</h3>
                     <div className="flex flex-col gap-2">
                       {plan.peopleQuestions.map((q) => (
-                        <fieldset key={q.key} className={`rounded-[10px] border p-3 ${q.answer ? "border-line" : "border-[#5a4320] bg-[#1d180f]"}`}>
+                        <fieldset key={q.key} className={`rounded-[10px] border p-3 ${q.answer ? "border-line" : "border-warn-line bg-warn-soft"}`}>
                           <legend className="sr-only">{q.text}</legend>
                           <div className="mb-2 text-[14px]">
                             <span className="font-semibold">{q.text}</span>
@@ -330,7 +330,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
       )}
 
       {/* ── Apply ── */}
-      <div className="fixed right-0 bottom-0 left-[232px] z-10 border-t border-line bg-[#0b0d10ee] px-8 py-3.5 backdrop-blur">
+      <div className="fixed right-0 bottom-0 left-[232px] z-10 border-t border-line bg-bg/95 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center gap-3">
           <div className="text-[13.5px]">
             {plan.mappingIssues.length ? (

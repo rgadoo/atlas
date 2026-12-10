@@ -35,7 +35,7 @@ function LinksFields({ appId, values, onSaved }: { appId: string; values: LinkVa
   }, [state, onSaved]);
   // React clears a form after each submit; refill it with what was typed when the save failed.
   const v = state.values ?? values;
-  const field = "w-full rounded-[9px] border border-line-2 bg-[#0f1216] px-3 py-2 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-faint focus:border-faint";
+  const field = "w-full rounded-[9px] border border-line-2 bg-well px-3 py-2 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-faint focus:border-faint";
   return (
     <form key={JSON.stringify(v)} action={action} className="mt-3 flex flex-col gap-3">
       <input type="hidden" name="appId" value={appId} />

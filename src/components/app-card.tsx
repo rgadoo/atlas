@@ -26,7 +26,7 @@ export function AppCard({ app, support }: { app: AppSummary; support: SupportBan
   return (
     <Link href={appHref(app.code)} className="panel flex flex-col gap-3 p-4 transition-colors hover:border-line-2">
       <div className="flex items-start gap-3">
-        <span className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-[10px] border border-[#2c3350] bg-[#1b1f33] font-mono text-[11px] font-semibold text-[#9aa6ff]" title={app.code}>
+        <span className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-[10px] border border-code-line bg-code-bg font-mono text-[11px] font-semibold text-code-ink" title={app.code}>
           {app.code}
         </span>
         <div className="min-w-0 flex-1">

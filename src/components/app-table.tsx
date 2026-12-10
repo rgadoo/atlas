@@ -53,8 +53,8 @@ export function AppTable({ rows, showArea = true, cols }: { rows: AppRow[]; show
               <tr key={r.code} className="group hover:bg-raise [&:last-child>*]:border-b-0">
                 <th scope="row" className="border-b border-line px-4 py-2.5 text-left font-normal">
                   <Link href={href} className="flex items-center gap-3">
-                    <span className="w-14 flex-none truncate font-mono text-[11.5px] text-[#9aa6ff]" title={r.code}>{r.code}</span>
-                    <span className="font-medium text-ink group-hover:text-accent">{r.name}</span>
+                    <span className="w-14 flex-none truncate font-mono text-[11.5px] text-code-ink" title={r.code}>{r.code}</span>
+                    <span className="font-medium text-ink group-hover:text-accent-ink">{r.name}</span>
                   </Link>
                 </th>
                 {showArea && (

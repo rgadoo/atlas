@@ -4,6 +4,7 @@ import { getShell, getToday } from "@/lib/data";
 import { ago } from "@/lib/format";
 import { NavItems, NavLinks } from "./nav-links";
 import { SearchBox } from "./search-box";
+import { ThemeToggle } from "./theme-toggle";
 
 async function SideData() {
   const s = await getShell();
@@ -62,10 +63,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="min-w-0 flex-1 px-8 py-5">
         <div className="mb-6 flex items-center gap-4">
           <SearchBox />
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-4">
             <Suspense fallback={null}>
               <SyncStatus />
             </Suspense>
+            <ThemeToggle />
           </div>
         </div>
         <main>{children}</main>

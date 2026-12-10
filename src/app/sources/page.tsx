@@ -120,9 +120,9 @@ export default async function SourcesPage() {
           {suggested.length === 0 && <p className="text-[13.5px] text-mute">All caught up.</p>}
           <div className="flex flex-col gap-2.5">
             {suggested.map((l) => (
-              <div key={l.id} className="rounded-[10px] bg-[#0f1216] p-3">
+              <div key={l.id} className="rounded-[10px] bg-well p-3">
                 <div className="text-[13.5px]">
-                  <Link href={appHref(l.application.code)} className="font-semibold hover:text-accent">{l.application.name}</Link>
+                  <Link href={appHref(l.application.code)} className="font-semibold hover:text-accent-ink">{l.application.name}</Link>
                   <span className="text-mute"> · {LINK_KIND[l.linkKind]}</span>
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[12px] text-ink-2">{l.dataSource.name} · {l.externalRef}</div>

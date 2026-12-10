@@ -59,7 +59,7 @@ export default async function PeoplePage() {
         </div>
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
           {/* Spread is a risk for developers; for owners and managers it is just their portfolio. */}
-          <div className={`h-full ${!c.roles.has("developer") ? "bg-[#3a404b]" : load > 0.7 ? "bg-critical" : load > 0.45 ? "bg-watch" : "bg-good"}`} style={{ width: `${load * 100}%` }} />
+          <div className={`h-full ${!c.roles.has("developer") ? "bg-neutral-bar" : load > 0.7 ? "bg-critical" : load > 0.45 ? "bg-watch" : "bg-good"}`} style={{ width: `${load * 100}%` }} />
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {c.apps.slice(0, 6).map((a) => (
@@ -77,9 +77,9 @@ export default async function PeoplePage() {
       <PageHeader eyebrow="People" title="People & staffing" sub="Who keeps each app running, and where the coverage is thin." />
       <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
         <div className="panel p-4"><div className="lbl">People</div><div className="mt-2 text-[32px] leading-none font-semibold">{shell.people}</div><div className="mt-2 text-[13px] text-mute">{teams ? `across ${plural(teams, "team")}` : `named on ${plural(withPeople, "app")}`}</div></div>
-        {positions.length > 0 && <div className="panel bg-gradient-to-br from-[#231c10] to-panel p-4"><div className="lbl">Open positions</div><div className="mt-2 text-[32px] leading-none font-semibold text-watch">{positions.length}</div><div className="mt-2 text-[13px] text-mute">touching {plural(touched, "app")}</div></div>}
+        {positions.length > 0 && <div className="panel bg-gradient-to-br from-warn-soft to-panel p-4"><div className="lbl">Open positions</div><div className="mt-2 text-[32px] leading-none font-semibold text-watch">{positions.length}</div><div className="mt-2 text-[13px] text-mute">touching {plural(touched, "app")}</div></div>}
         {/* Only meaningful once developers are recorded: before that every app would "have none". */}
-        {builders.length > 0 && <Link href="/applications?filter=single-dev" className="panel bg-gradient-to-br from-[#241513] to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>}
+        {builders.length > 0 && <Link href="/applications?filter=single-dev" className="panel bg-gradient-to-br from-risk-soft to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>}
         {withPeople > 0 && <Link href="/applications?filter=no-architect" className="panel p-4"><div className="lbl">No architect named</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">of {plural(apps.length, "app")}</div></Link>}
       </div>
 
@@ -114,7 +114,7 @@ export default async function PeoplePage() {
               const tiers = p.assignments.map((x) => x.application.tier).filter((t): t is number => t !== null);
               const top = tiers.length ? Math.min(...tiers) : null;
               return (
-                <div key={p.id} className="rounded-[10px] border border-dashed border-[#5a4320] p-3">
+                <div key={p.id} className="rounded-[10px] border border-dashed border-warn-line p-3">
                   <div className="flex items-center">
                     <span className="text-[14.5px] font-semibold">{p.title}</span>
                     {top && <span className="chip ml-auto text-[11px]">Tier {top}</span>}

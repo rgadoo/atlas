@@ -149,7 +149,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
                 {areas.map((area) => {
                   const inArea = apps.filter((a) => a.area.code === area.code);
                   return (
-                    <div key={area.code} className="rounded-xl border border-line bg-[#0f1216] p-3.5">
+                    <div key={area.code} className="rounded-xl border border-line bg-well p-3.5">
                       <div className="mb-2.5 flex items-center gap-2 text-[13.5px] font-medium">
                         <span className="dot" style={{ background: area.color }} />
                         {area.name}
@@ -167,7 +167,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
                               href={appHref(a.code)}
                               title={`${a.name} · ${label}`}
                               aria-label={`${a.name}: ${label}`}
-                              className={`flex h-[30px] min-w-[38px] items-center justify-center overflow-hidden rounded-[6px] px-1 font-mono text-[10px] font-semibold transition-transform hover:scale-110 ${muted ? "border border-dashed border-line-2 text-ink-2" : "text-bg"}`}
+                              className={`flex h-[30px] min-w-[38px] items-center justify-center overflow-hidden rounded-[6px] px-1 font-mono text-[10px] font-semibold transition-transform hover:scale-110 ${muted ? "border border-dashed border-line-2 text-ink-2" : "text-on-fill"}`}
                               style={muted ? undefined : { background: color }}
                             >
                               {a.code}
@@ -201,7 +201,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
                     <Link
                       key={t.name}
                       href={`/applications?tech=${encodeURIComponent(t.name)}`}
-                      className={`flex gap-3 rounded-[10px] p-2.5 ${tone === "risk" ? "bg-[#231614]" : tone === "warn" ? "bg-[#211b12]" : "hover:bg-raise"}`}
+                      className={`flex gap-3 rounded-[10px] p-2.5 ${tone === "risk" ? "bg-risk-soft" : tone === "warn" ? "bg-warn-soft" : "hover:bg-raise"}`}
                     >
                       <div className={`w-[88px] flex-none font-mono text-[12px] leading-tight ${tone === "risk" ? "text-critical" : tone === "warn" ? "text-watch" : "text-faint"}`}>
                         {t.status === "ended" ? "ENDED" : t.status === "cliff" ? (days === 0 ? "ENDS TODAY" : `IN ${plural(days, "DAY", "DAYS")}`) : t.last.getUTCFullYear()}
@@ -231,7 +231,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
                     <span className={`dot mt-1.5 ${f.kind === "score_change" || f.kind === "alert" ? "bg-critical" : f.kind === "note" || f.kind === "import" ? "bg-accent" : "bg-good"}`} />
                     <span className="flex-1">
                       {f.application && !f.application.archivedAt ? (
-                        <Link href={appHref(f.application.code)} className="hover:text-accent">{f.summary}</Link>
+                        <Link href={appHref(f.application.code)} className="hover:text-accent-ink">{f.summary}</Link>
                       ) : (
                         f.summary
                       )}
@@ -274,8 +274,8 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
 
 function Tile({ href, label, value, tone, children }: { href: string; label: string; value: number; tone?: "risk" | "warn"; children: ReactNode }) {
   return (
-    <Link href={href} className={`panel p-4 hover:border-line-2 ${tone === "risk" ? "!border-[#5a2a26] !bg-[#1a1211]" : ""}`}>
-      <div className={`lbl ${tone === "risk" ? "!text-[#ff8a7c]" : ""}`}>{label}</div>
+    <Link href={href} className={`panel p-4 hover:border-line-2 ${tone === "risk" ? "!border-risk-line !bg-risk-soft" : ""}`}>
+      <div className={`lbl ${tone === "risk" ? "!text-risk-ink" : ""}`}>{label}</div>
       <div className={`mt-2 text-[32px] leading-none font-semibold ${tone === "risk" ? "text-critical" : tone === "warn" ? "text-watch" : ""}`}>{value}</div>
       <div className="mt-2 text-[13px] leading-snug text-mute">{children}</div>
     </Link>
@@ -338,8 +338,8 @@ function Welcome() {
       </div>
       <ol className="flex flex-col gap-3">
         {steps.map((s) => (
-          <li key={s.n} className={`flex gap-4 rounded-[14px] border p-5 ${s.n === 1 ? "border-[#4f6214] bg-[#151a0c]" : "border-line bg-panel"}`}>
-            <span className={`flex size-8 flex-none items-center justify-center rounded-full font-mono text-[13px] font-semibold ${s.n === 1 ? "bg-accent text-bg" : "bg-raise text-ink-2"}`}>{s.n}</span>
+          <li key={s.n} className={`flex gap-4 rounded-[14px] border p-5 ${s.n === 1 ? "border-accent-line bg-accent-bg" : "border-line bg-panel"}`}>
+            <span className={`flex size-8 flex-none items-center justify-center rounded-full font-mono text-[13px] font-semibold ${s.n === 1 ? "bg-accent text-on-bright" : "bg-raise text-ink-2"}`}>{s.n}</span>
             <div className="flex-1">
               <h2 className="text-[16px] font-semibold">{s.title}</h2>
               <p className="mt-1 text-[14px] leading-relaxed text-mute">{s.body}</p>

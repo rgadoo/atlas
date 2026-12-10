@@ -18,31 +18,32 @@ export interface ExploreApp {
 }
 
 type Mode = "support" | "tier" | "lifecycle" | "score";
-type Swatch = { key: string; label: string; color: string | null };
+/** `bright`: a light fill that needs dark text in both themes (status fills switch to white text in light). */
+type Swatch = { key: string; label: string; color: string | null; bright?: boolean };
 
 const SCORE: Swatch[] = [
-  { key: "good", label: "Good", color: "#4cc2ff" },
-  { key: "watch", label: "Watch", color: "#ffb547" },
-  { key: "critical", label: "Critical", color: "#ff6b5a" },
+  { key: "good", label: "Good", color: "var(--color-good)" },
+  { key: "watch", label: "Watch", color: "var(--color-watch)" },
+  { key: "critical", label: "Critical", color: "var(--color-critical)" },
   { key: "not_assessed", label: "Not assessed", color: null },
 ];
 const SUPPORT: Swatch[] = (["ended", "soon", "ok", "unknown"] as const).map((k) => ({
   key: k,
   label: SUPPORT_BAND[k].label,
-  color: k === "ended" ? "#ff6b5a" : k === "soon" ? "#ffb547" : k === "ok" ? "#4cc2ff" : null,
+  color: k === "ended" ? "var(--color-critical)" : k === "soon" ? "var(--color-watch)" : k === "ok" ? "var(--color-good)" : null,
 }));
 const TIER: Swatch[] = [
-  { key: "1", label: "Tier 1", color: "#c6f432" },
-  { key: "2", label: "Tier 2", color: "#4cc2ff" },
-  { key: "3", label: "Tier 3", color: "#a78bfa" },
-  { key: "4", label: "Tier 4–5", color: "#8a919e" },
+  { key: "1", label: "Tier 1", color: "var(--color-accent)", bright: true },
+  { key: "2", label: "Tier 2", color: "#4cc2ff", bright: true },
+  { key: "3", label: "Tier 3", color: "#a78bfa", bright: true },
+  { key: "4", label: "Tier 4–5", color: "#8a919e", bright: true },
   { key: "none", label: "No tier", color: null },
 ];
 const LIFECYCLE: Swatch[] = [
-  { key: "active", label: "Active", color: "#4ade80" },
-  { key: "maintenance", label: "Maintenance", color: "#4cc2ff" },
-  { key: "planned", label: "Planned", color: "#a78bfa" },
-  { key: "retiring", label: "Retiring", color: "#ffb547" },
+  { key: "active", label: "Active", color: "#4ade80", bright: true },
+  { key: "maintenance", label: "Maintenance", color: "#4cc2ff", bright: true },
+  { key: "planned", label: "Planned", color: "#a78bfa", bright: true },
+  { key: "retiring", label: "Retiring", color: "#ffb547", bright: true },
   { key: "retired", label: "Retired", color: null },
 ];
 const SWATCHES: Record<Mode, Swatch[]> = { support: SUPPORT, tier: TIER, lifecycle: LIFECYCLE, score: SCORE };
@@ -74,7 +75,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
   const [selected, setSelected] = useState<string | null>(null);
 
   const swatches = SWATCHES[mode];
-  const colorOf = (r: AppRow) => swatches.find((s) => s.key === swatchKey(mode, r))?.color ?? null;
+  const swatchOf = (r: AppRow) => swatches.find((s) => s.key === swatchKey(mode, r));
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -138,7 +139,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
               disabled={m === "score" && !scoreReady}
               title={m === "score" && !scoreReady ? "Appears once three or more apps are assessed" : undefined}
               onClick={() => pick(m)}
-              className={`${seg(mode === m)} disabled:cursor-not-allowed disabled:text-[#5d6472]`}
+              className={`${seg(mode === m)} disabled:cursor-not-allowed disabled:text-disabled`}
             >
               {MODE_LABEL[m]}
             </button>
@@ -162,7 +163,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
         )}
         <span>
           {visible.length === 1 ? "1 app" : `${visible.length} apps`}
-          {!list && <> · coloured by {MODE_LABEL[mode].toLowerCase()} · white ring = Tier 1. Click a bubble to focus it.</>}
+          {!list && <> · coloured by {MODE_LABEL[mode].toLowerCase()} · ringed = Tier 1. Click a bubble to focus it.</>}
         </span>
       </div>
 
@@ -196,10 +197,11 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
                     .slice()
                     .sort((a, b) => (a.row.tier ?? 9) - (b.row.tier ?? 9) || a.row.name.localeCompare(b.row.name))
                     .map((a) => {
-                      const color = colorOf(a.row);
+                      const sw = swatchOf(a.row);
+                      const color = sw?.color ?? null;
                       const on = a.row.code === sel?.row.code;
-                      const ring = on ? "0 0 0 3px #0b0d10, 0 0 0 5px #c6f432" : a.row.tier === 1 ? "0 0 0 2px #0b0d10, 0 0 0 3px #edeff3" : undefined;
-                      const label = swatches.find((s) => s.key === swatchKey(mode, a.row))?.label ?? "";
+                      const ring = on ? "0 0 0 3px var(--color-bg), 0 0 0 5px var(--color-accent-ink)" : a.row.tier === 1 ? "0 0 0 2px var(--color-bg), 0 0 0 3px var(--color-ink)" : undefined;
+                      const label = sw?.label ?? "";
                       return (
                         <button
                           key={a.row.code}
@@ -208,7 +210,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
                           aria-label={`${a.row.name}: ${label}${a.row.tier ? `, Tier ${a.row.tier}` : ""}`}
                           aria-pressed={on}
                           onClick={() => setSelected(a.row.code)}
-                          className={`flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full font-mono ${a.row.code.length > 5 ? "text-[8.5px] tracking-tight" : "text-[10px]"} font-semibold transition-transform hover:scale-110 ${color ? "text-bg" : "border border-dashed border-[#4a5160] bg-[#1a1e25] text-ink-2"}`}
+                          className={`flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full font-mono ${a.row.code.length > 5 ? "text-[8.5px] tracking-tight" : "text-[10px]"} font-semibold transition-transform hover:scale-110 ${color ? (sw?.bright ? "text-on-bright" : "text-on-fill") : "border border-dashed border-na bg-chip text-ink-2"}`}
                           style={{ background: color ?? undefined, boxShadow: ring }}
                         >
                           {bubbleCode(a.row.code)}
@@ -245,7 +247,7 @@ function Focus({ app }: { app: ExploreApp }) {
     ["Stack", r.stack || null],
     ["Hosting", app.host || null],
   ];
-  const scoreColor = r.band === "good" ? "#4cc2ff" : r.band === "watch" ? "#ffb547" : r.band === "critical" ? "#ff6b5a" : "#4a5160";
+  const scoreColor = r.band === "good" ? "var(--color-good)" : r.band === "watch" ? "var(--color-watch)" : r.band === "critical" ? "var(--color-critical)" : "var(--color-na)";
   return (
     <>
       <div className="lbl mb-3">Focus</div>
@@ -253,7 +255,7 @@ function Focus({ app }: { app: ExploreApp }) {
         {r.score !== null && (
           <div className="relative size-16 flex-none">
             <svg viewBox="0 0 80 80" className="-rotate-90" aria-hidden="true">
-              <circle cx="40" cy="40" r="34" fill="none" stroke="#262b33" strokeWidth="7" />
+              <circle cx="40" cy="40" r="34" fill="none" stroke="var(--color-track)" strokeWidth="7" />
               <circle cx="40" cy="40" r="34" fill="none" stroke={scoreColor} strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(r.score / 100) * 213.6} 213.6`} />
             </svg>
             <span className="absolute inset-0 flex items-center justify-center text-[18px] font-semibold">{r.score}</span>
@@ -285,7 +287,7 @@ function Focus({ app }: { app: ExploreApp }) {
               <div key={f.label} className="flex items-center gap-3 py-[3px] text-[12.5px]">
                 <span className="w-24 text-ink-2">{f.label}</span>
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line">
-                  <div className="h-full" style={{ width: `${f.value}%`, background: f.value! >= 70 ? "#4cc2ff" : f.value! >= 50 ? "#ffb547" : "#ff6b5a" }} />
+                  <div className="h-full" style={{ width: `${f.value}%`, background: f.value! >= 70 ? "var(--color-good)" : f.value! >= 50 ? "var(--color-watch)" : "var(--color-critical)" }} />
                 </div>
                 <span className="w-6 text-right font-mono">{Math.round(f.value!)}</span>
               </div>

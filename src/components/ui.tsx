@@ -12,7 +12,7 @@ export function ScoreRing({ score, band, size = 40, label = false }: { score: nu
   return (
     <div className="relative flex-none" style={{ width: size, height: size }} title={`Score ${score ?? "not assessed"}`} role="img" aria-label={score === null ? "Not assessed" : `Score ${score} of 100, ${BAND[band].label}`}>
       <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#262B33" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-track)" strokeWidth={stroke} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${c * pct} ${c}`} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -33,7 +33,7 @@ export function Avatar({ name, initials, open = false, size = 26 }: { name: stri
   return (
     <span
       title={name}
-      className="inline-flex flex-none items-center justify-center rounded-full text-[10.5px] font-semibold text-bg"
+      className="inline-flex flex-none items-center justify-center rounded-full text-[10.5px] font-semibold text-on-bright"
       style={{ width: size, height: size, background: avatarColor(name) }}
     >
       {initials}

@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import { getAppDetail, getToday } from "@/lib/data";
 import { M, READINESS, readinessMetric } from "@/lib/metrics";
 import { ago, dayMonth, daysBetween, plural } from "@/lib/format";
-import { AppTabs } from "@/components/app-tabs";
-import { AppHeaderSmall, Phase } from "@/components/app-header";
+import { Phase } from "@/components/app-header";
 import { Empty, Sparkline } from "@/components/ui";
 
 type Tone = "ok" | "warn" | "risk" | "none";
@@ -72,7 +71,7 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
   const { code } = await params;
   const [detail, today] = await Promise.all([getAppDetail(code), getToday()]);
   if (!detail) notFound();
-  const { app, signals, notes, links } = detail;
+  const { app, signals, links } = detail;
   const s = (m: string) => signals.get(m);
   const n = (m: string) => {
     const v = s(m)?.valueNum;
@@ -99,19 +98,15 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
   const policyLabel = policy?.valueText === "pass" ? "Passed" : policy?.valueText === "conditional" ? "Conditional pass" : policy?.valueText === "fail" ? "Did not pass" : null;
   const readiness = READINESS.map((r) => ({ ...r, sig: s(readinessMetric(r.key)) }));
   const done = readiness.filter((r) => r.sig?.status === "ok").length;
-  const { pulseAlert } = detail;
   const repo = links.find((l) => l.linkKind === "repository" && l.status === "linked");
   const pipeline = links.find((l) => l.linkKind === "pipeline" && l.status === "linked");
 
   return (
     <div>
-      <AppHeaderSmall
-        app={app}
-        crumb="Pulse 360"
-        sub="Every signal about this app, from every tool, in one place"
-        right={<span className="text-[13px] text-mute">{plural(live, "source")} linked{build ? ` · synced ${ago(build.capturedAt, today)}` : ""}</span>}
-      />
-      <AppTabs code={app.code} active="pulse" noteCount={notes.length} alert={pulseAlert} />
+      <div className="mb-4 flex flex-wrap items-baseline gap-3">
+        <h2 className="text-[17px] font-semibold">Every signal about this app, from every tool</h2>
+        <span className="ml-auto text-[13px] text-mute">{plural(live, "source")} linked{build ? ` · synced ${ago(build.capturedAt, today)}` : ""}</span>
+      </div>
 
       <div className="mb-5 grid grid-cols-4 gap-3">
         <Tile label="Build" value={build ? (build.valueText === "success" ? "Passing" : build.valueText === "unstable" ? "Unstable" : "Failing") : undefined} tone={(build?.status as Tone) ?? "none"} sub={buildDetail ? (buildDetail.number !== null ? `Jenkins #${buildDetail.number}` : "Jenkins") : "No pipeline linked"} />

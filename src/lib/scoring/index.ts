@@ -242,6 +242,7 @@ export function flags(
   },
   today: Date,
 ): Flag[] {
+  // Missing data is "info" (grey), never a risk colour: "no architect" may only mean nobody filled it in yet.
   const out: Flag[] = [];
   for (const s of f.stack.filter((x) => x.status === "current")) {
     const st = supportStatus(s, today);
@@ -250,12 +251,12 @@ export function flags(
     else if (st === "cliff")
       out.push({ key: `cliff:${s.name}`, label: `${s.name} support ends soon`, tone: "warn" });
     else if (st === "unknown")
-      out.push({ key: `unknown:${s.name}`, label: `${s.name}: confirm vendor support`, tone: "warn" });
+      out.push({ key: `unknown:${s.name}`, label: `${s.name}: confirm vendor support`, tone: "info" });
     if (s.advisory)
       out.push({ key: `advisory:${s.name}`, label: s.advisory, tone: "warn" });
   }
   if (f.hasPeopleData === false) {
-    out.push({ key: "no-people", label: "No people recorded", tone: "warn" });
+    out.push({ key: "no-people", label: "No people recorded", tone: "info" });
     return out;
   }
   if (f.openPositions > 0)
@@ -264,9 +265,9 @@ export function flags(
       label: f.openPositions === 1 ? "1 open position" : `${f.openPositions} open positions`,
       tone: "warn",
     });
-  if (!f.hasArchitect) out.push({ key: "no-architect", label: "No architect", tone: "risk" });
+  if (!f.hasArchitect) out.push({ key: "no-architect", label: "No architect", tone: "info" });
   if (f.developers === 1) out.push({ key: "single-dev", label: "Single developer", tone: "warn" });
-  if (f.developers === 0) out.push({ key: "no-dev", label: "No developer", tone: "risk" });
+  if (f.developers === 0) out.push({ key: "no-dev", label: "No developer", tone: "info" });
   return out;
 }
 

@@ -1,0 +1,71 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getAppDetail, getToday } from "@/lib/data";
+import { appHref } from "@/lib/format";
+import { appSupport, SUPPORT_BAND } from "@/lib/coverage";
+import { AppTabs, type AppTab } from "@/components/app-tabs";
+import { ScoreRing } from "@/components/ui";
+
+/** One header and one row of tabs for every view of an app; only the content below the tabs changes. */
+export default async function AppLayout({ children, params }: LayoutProps<"/applications/[code]">) {
+  const { code } = await params;
+  const [detail, today] = await Promise.all([getAppDetail(code), getToday()]);
+  if (!detail) notFound();
+  const { app, integrations, notes, links, signals, pulseAlert } = detail;
+
+  const current = app.stack.filter((s) => s.status === "current");
+  const hosting = current.filter((s) => s.category === "hosting").map((s) => s.name);
+  const sup = appSupport(app, today);
+  const named = new Set(app.people.filter((p) => !p.open).map((p) => p.personId)).size;
+  // Health appears once any tool has something to say about this app.
+  const hasHealth = links.some((l) => l.status === "linked") || signals.size > 0;
+
+  const tabs: AppTab[] = [
+    { sub: "", label: "Overview" },
+    { sub: "/technology", label: "Technology", dot: sup.band === "ended" },
+    { sub: "/people", label: "People", count: named },
+    { sub: "/integrations", label: "Integrations", count: integrations.length },
+    { sub: "/notes", label: "Notes & history", count: notes.length },
+    ...(hasHealth ? [{ sub: "/pulse", label: "Health", dot: pulseAlert }] : []),
+  ];
+
+  return (
+    <div>
+      <div className="mb-4 text-[13.5px] text-mute">
+        <Link href="/applications" className="hover:text-ink">Applications</Link> /{" "}
+        <Link href={`/applications?area=${encodeURIComponent(app.area.code)}`} className="hover:text-ink">{app.area.name}</Link> / <span className="text-ink">{app.name}</span>
+      </div>
+
+      <header className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <span className="flex h-14 min-w-14 flex-none items-center justify-center rounded-2xl border border-[#2c3350] bg-[#1b1f33] px-2 font-mono text-[14px] font-semibold text-[#9aa6ff]">{app.code}</span>
+        <div className="min-w-0 flex-[1_1_360px]">
+          <h1 className="text-[30px] leading-tight font-semibold tracking-tight">{app.name}</h1>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <span className="chip"><span className="dot" style={{ background: app.area.color }} />{app.area.name}</span>
+            <span className="chip">{app.tier ? `Tier ${app.tier}` : "Tier not set"}</span>
+            {hosting.map((h) => <span key={h} className="chip">{h}</span>)}
+            <span className="chip capitalize">{app.lifecycle}</span>
+          </div>
+        </div>
+        <div className="flex flex-none items-center gap-4">
+          {app.rating.score !== null ? (
+            <Link href={appHref(app.code, "/pulse")} className="flex items-center gap-3" title="Health score: see what it is made of">
+              <ScoreRing score={app.rating.score} band={app.rating.band} size={56} />
+              <span className="text-[12.5px] leading-tight text-mute">Health<br />score</span>
+            </Link>
+          ) : current.length > 0 ? (
+            <div className="flex flex-col items-end gap-1">
+              <Link href={appHref(app.code, "/technology")} className={`${SUPPORT_BAND[sup.band].chip} px-3 py-1 text-[13px]`}>
+                {SUPPORT_BAND[sup.band].label}
+              </Link>
+              <span className="text-[12px] text-faint">Health score appears once assessed</span>
+            </div>
+          ) : null}
+        </div>
+      </header>
+
+      <AppTabs base={appHref(app.code)} tabs={tabs} />
+      {children}
+    </div>
+  );
+}

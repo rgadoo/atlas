@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Band } from "@/lib/scoring";
-import { BAND, avatarColor } from "@/lib/format";
+import { BAND, avatarColor, repoUrl } from "@/lib/format";
 import type { Flag } from "@/lib/scoring";
 
 export function ScoreRing({ score, band, size = 40, label = false }: { score: number | null; band: Band; size?: number; label?: boolean }) {
@@ -110,4 +110,16 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
 
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="rounded-[10px] border border-dashed border-line-2 p-4 text-[13px] text-mute">{children}</div>;
+}
+
+/** A repository name that links to GitHub when its full address is known. */
+export function RepoLink({ name }: { name: string }) {
+  const url = repoUrl(name);
+  return url ? (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="link font-mono text-[13px]">
+      {name} ↗
+    </a>
+  ) : (
+    <span className="font-mono text-[13px] text-ink-2">{name}</span>
+  );
 }

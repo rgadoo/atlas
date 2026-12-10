@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { prisma } from "@/lib/db";
 import { LIVE_FLOW } from "@/lib/data";
 import { appHref, firstParam } from "@/lib/format";
-import { PageHeader, Empty } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 
 const METHOD: Record<string, string> = { rest_api: "REST API", file: "File", sftp: "SFTP", database_link: "DB link", message_queue: "Queue", other: "Other" };
 const METHOD_COLOR: Record<string, string> = { rest_api: "#4cc2ff", file: "#ffb547", sftp: "#c6f432", database_link: "#ff6b5a", message_queue: "#b392ff", other: "#8a93a3" };
@@ -36,11 +36,16 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
       <PageHeader
         eyebrow="Integrations"
         title="How data moves"
-        sub={`${flows.length} flows between apps and ${externals} outside systems. Senders on the left, receivers on the right.`}
+        sub={flows.length ? `${flows.length} flows between apps and ${externals} outside systems. Senders on the left, receivers on the right.` : "Which apps send data to which, and how."}
         right={focus ? <Link href="/integrations" className="chip chip-accent">Focus: {focus} ×</Link> : undefined}
       />
       {flows.length === 0 ? (
-        <Empty>No integrations recorded yet.</Empty>
+        <section className="rounded-[14px] border border-dashed border-line-2 px-6 py-12 text-center">
+          <h2 className="text-[17px] font-semibold">No integrations recorded yet</h2>
+          <p className="mx-auto mt-2 max-w-[520px] text-[14px] leading-relaxed text-mute">
+            Once flows between apps and outside systems are recorded, this page draws them as a map: senders on the left, receivers on the right, coloured by how the data travels.
+          </p>
+        </section>
       ) : (
         <>
           <section className="panel mb-5 overflow-x-auto p-5">

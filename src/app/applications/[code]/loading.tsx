@@ -1,1 +1,3 @@
-export { default } from "@/app/loading";
+import { TabLoading } from "@/components/tab-loading";
+
+export default TabLoading;

@@ -32,6 +32,7 @@ export default async function PeoplePage() {
   const singleDev = apps.filter((a) => a.developers === 1).length;
   const noArch = apps.filter((a) => !a.hasArchitect).length;
   const teams = new Set(builders.map((b) => b.team).filter(Boolean)).size;
+  const withPeople = apps.filter((a) => a.people.some((p) => !p.open)).length;
   const touched = new Set(positions.flatMap((p) => p.assignments.map((x) => x.application.code))).size;
 
   const note = (c: Card) => {
@@ -57,7 +58,8 @@ export default async function PeoplePage() {
           <div className="text-right"><div className="text-[20px] leading-none font-semibold">{c.apps.length}</div><div className="text-[11px] text-faint">apps</div></div>
         </div>
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
-          <div className={`h-full ${load > 0.7 ? "bg-critical" : load > 0.45 ? "bg-watch" : "bg-good"}`} style={{ width: `${load * 100}%` }} />
+          {/* Spread is a risk for developers; for owners and managers it is just their portfolio. */}
+          <div className={`h-full ${!c.roles.has("developer") ? "bg-[#3a404b]" : load > 0.7 ? "bg-critical" : load > 0.45 ? "bg-watch" : "bg-good"}`} style={{ width: `${load * 100}%` }} />
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {c.apps.slice(0, 6).map((a) => (
@@ -73,27 +75,36 @@ export default async function PeoplePage() {
   return (
     <div>
       <PageHeader eyebrow="People" title="People & staffing" sub="Who keeps each app running, and where the coverage is thin." />
-      <div className="mb-5 grid grid-cols-4 gap-4">
-        <div className="panel p-4"><div className="lbl">People</div><div className="mt-2 text-[32px] leading-none font-semibold">{shell.people}</div><div className="mt-2 text-[13px] text-mute">across {teams} teams</div></div>
-        <div className="panel bg-gradient-to-br from-[#231c10] to-panel p-4"><div className="lbl">Open positions</div><div className="mt-2 text-[32px] leading-none font-semibold text-watch">{positions.length}</div><div className="mt-2 text-[13px] text-mute">touching {touched} apps</div></div>
-        <Link href="/applications?filter=single-dev" className="panel bg-gradient-to-br from-[#241513] to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>
-        <Link href="/applications?filter=no-architect" className="panel p-4"><div className="lbl">No architect</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">apps with no architect named</div></Link>
+      <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+        <div className="panel p-4"><div className="lbl">People</div><div className="mt-2 text-[32px] leading-none font-semibold">{shell.people}</div><div className="mt-2 text-[13px] text-mute">{teams ? `across ${plural(teams, "team")}` : `named on ${plural(withPeople, "app")}`}</div></div>
+        {positions.length > 0 && <div className="panel bg-gradient-to-br from-[#231c10] to-panel p-4"><div className="lbl">Open positions</div><div className="mt-2 text-[32px] leading-none font-semibold text-watch">{positions.length}</div><div className="mt-2 text-[13px] text-mute">touching {plural(touched, "app")}</div></div>}
+        {/* Only meaningful once developers are recorded: before that every app would "have none". */}
+        {builders.length > 0 && <Link href="/applications?filter=single-dev" className="panel bg-gradient-to-br from-[#241513] to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>}
+        {withPeople > 0 && <Link href="/applications?filter=no-architect" className="panel p-4"><div className="lbl">No architect named</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">of {plural(apps.length, "app")}</div></Link>}
       </div>
 
-      <div className="grid grid-cols-[1fr_380px] gap-5">
+      {all.length === 0 && <Empty>No people recorded yet. Owner, manager, architect and developer columns in your sheet fill this page in.</Empty>}
+      <div className={`grid grid-cols-1 gap-5 ${positions.length ? "xl:grid-cols-[1fr_380px]" : ""}`}>
         <div className="flex flex-col gap-6">
-          <section>
-            <h2 className="mb-3 text-[17px] font-semibold">Developers <span className="text-[13px] font-normal text-mute">most apps first</span></h2>
-            <div className="grid grid-cols-2 gap-3">{builders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
-            {builders.length === 0 && <Empty>No one recorded yet.</Empty>}
-          </section>
-          <section>
-            <h2 className="mb-3 text-[17px] font-semibold">Owners, managers & architects</h2>
-            <div className="grid grid-cols-2 gap-3">{leaders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
-            {leaders.length === 0 && <Empty>No one recorded yet.</Empty>}
-          </section>
+          {builders.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-[17px] font-semibold">Developers <span className="text-[13px] font-normal text-mute">most apps first</span></h2>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">{builders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
+            </section>
+          )}
+          {leaders.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-[17px] font-semibold">Owners, managers & architects</h2>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">{leaders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
+            </section>
+          )}
+          {all.length > 0 && builders.length === 0 && (
+            <p className="rounded-[14px] border border-dashed border-line-2 p-4 text-[13.5px] text-mute">
+              No developers recorded yet. Add a Developers column to your sheet to see who carries the most apps and where one person is the only one who knows an app.
+            </p>
+          )}
         </div>
-        <aside className="panel self-start p-5">
+        {positions.length > 0 && <aside className="panel self-start p-5">
           <div className="mb-4 flex items-baseline">
             <h2 className="text-[17px] font-semibold">Open positions</h2>
             <span className="ml-auto font-mono text-[13px] text-watch">{positions.length}</span>
@@ -122,7 +133,7 @@ export default async function PeoplePage() {
               );
             })}
           </div>
-        </aside>
+        </aside>}
       </div>
     </div>
   );

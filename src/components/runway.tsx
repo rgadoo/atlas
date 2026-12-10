@@ -21,11 +21,14 @@ export function Runway({ rows, today, from, to, labelWidth = 190, rightWidth = 1
       <div className="flex text-[11.5px] text-faint">
         <div style={{ width: labelWidth }} className="flex-none" />
         <div className="relative h-5 flex-1 font-mono">
-          {years.map((y) => (
-            <span key={y} className="absolute" style={{ left: x(new Date(Date.UTC(y, 0, 1))) }}>
-              {y}
-            </span>
-          ))}
+          {/* Every other year once the span is long, so the labels never run together. */}
+          {years.map((y, i) =>
+            years.length > 7 && i % 2 ? null : (
+              <span key={y} className="absolute" style={{ left: x(new Date(Date.UTC(y, 0, 1))) }}>
+                {y}
+              </span>
+            ),
+          )}
         </div>
         {showRightLabel && <div style={{ width: rightWidth }} className="flex-none" />}
       </div>

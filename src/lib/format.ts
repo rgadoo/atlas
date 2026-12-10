@@ -60,3 +60,15 @@ export function avatarColor(name: string): string {
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return AV[h % AV.length]!;
 }
+
+/** A linked repository as "org/repo": a bare name takes the org from the GitHub source's settings. */
+export function repoName(ref: string, sourceSettings: unknown): string {
+  if (ref.includes("/")) return ref;
+  const org = (sourceSettings as { org?: unknown } | null)?.org;
+  return typeof org === "string" && org ? `${org}/${ref}` : ref;
+}
+
+/** Its github.com address, or null when the org is unknown. Only safe characters make a link. */
+export function repoUrl(name: string): string | null {
+  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name) ? `https://github.com/${name}` : null;
+}

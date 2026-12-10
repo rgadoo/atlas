@@ -1,0 +1,84 @@
+# Atlas: one command runs everything.
+#   docker compose up --build        → database + app on http://localhost:3000
+#   docker compose run --rm tools sh → a Node 24 shell for prisma / npm / tests
+#   docker compose --profile dev up dev → live-reloading dev server on http://localhost:3001
+# The password below is for this local database only. Every port is bound to 127.0.0.1,
+# so nothing here is reachable from other machines on the network.
+name: atlas
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas
+      POSTGRES_DB: atlas
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      # Over TCP, not the socket: on first start Postgres runs a socket-only setup server
+      # that would otherwise report ready before the real one is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U atlas -d atlas"]
+      interval: 3s
+      start_period: 20s
+      retries: 20
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://atlas:atlas@db:5432/atlas
+      # Loads the fictional sample portfolio into an empty database. Turn off for real data:
+      #   SEED_SAMPLE_DATA=false docker compose up --build
+      SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-true}
+      # "Today" for support dates is the calendar date in this zone, e.g. ATLAS_TIMEZONE=America/Chicago.
+      ATLAS_TIMEZONE: ${ATLAS_TIMEZONE:-UTC}
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+
+  tools:
+    image: node:24-alpine
+    profiles: ["tools"]
+    working_dir: /app
+    # Installs the locked packages into the volume first time (and when the lockfile changes).
+    entrypoint: ["sh", "docker/deps.sh"]
+    environment:
+      DATABASE_URL: postgresql://atlas:atlas@db:5432/atlas
+    volumes:
+      - .:/app
+      - tools-node-modules:/app/node_modules
+    depends_on:
+      db:
+        condition: service_healthy
+
+  dev:
+    image: node:24-alpine
+    profiles: ["dev"]
+    working_dir: /app
+    entrypoint: ["sh", "docker/deps.sh"]
+    command: sh -c "npx prisma generate && npx next dev -H 0.0.0.0 -p 3000"
+    environment:
+      DATABASE_URL: postgresql://atlas:atlas@db:5432/atlas
+      WATCHPACK_POLLING: "true"
+      ATLAS_TIMEZONE: ${ATLAS_TIMEZONE:-UTC}
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - .:/app
+      - tools-node-modules:/app/node_modules
+      - dev-next:/app/.next
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  dev-next:
+  tools-node-modules:

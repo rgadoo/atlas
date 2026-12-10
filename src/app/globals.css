@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+/* Atlas design tokens: same palette as the wireframes. */
+@theme {
+  --font-sans: var(--font-geist-sans), Inter, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-bg: #0b0d10;
+  --color-panel: #12151a;
+  --color-panel-2: #171a20;
+  --color-raise: #191d24;
+  --color-line: #22262e;
+  --color-line-2: #2a2f38;
+  --color-ink: #edeff3;
+  --color-ink-2: #c9ced6;
+  --color-mute: #a3a9b5;
+  --color-faint: #8a919e;
+  --color-accent: #c6f432;
+  --color-accent-2: #e2ff8f;
+
+  --color-good: #4cc2ff;
+  --color-watch: #ffb547;
+  --color-critical: #ff6b5a;
+  --color-na: #4a5160;
+  --color-active: #4ade80;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+@layer components {
+  .panel {
+    @apply rounded-[14px] border border-line bg-panel;
+  }
+  .lbl {
+    @apply text-[11px] font-medium tracking-[0.08em] text-faint uppercase;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line-2 bg-[#1a1e25] px-[9px] py-[3px] text-xs leading-[18px] whitespace-nowrap text-ink-2;
+  }
+  .chip-risk {
+    @apply border-[#5a2a26] bg-[#2a1715] text-[#ff8a7c];
+  }
+  .chip-warn {
+    @apply border-[#5a4320] bg-[#2a2114] text-[#ffc56e];
+  }
+  .chip-ok {
+    @apply border-[#1f4a5c] bg-[#132630] text-[#7fd3ff];
+  }
+  .chip-accent {
+    @apply border-[#4f6214] bg-[#1d230c] text-accent;
+  }
+  .btn {
+    @apply inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-line-2 bg-panel-2 px-3.5 py-2 text-[13.5px] text-ink hover:bg-raise;
+  }
+  .btn-pri {
+    @apply border-transparent bg-accent font-semibold text-bg hover:bg-accent-2;
+  }
+  .link {
+    @apply text-accent hover:text-accent-2;
+  }
+  .dot {
+    @apply inline-block size-2 flex-none rounded-full;
+  }
+  .kbd {
+    @apply rounded-[5px] border border-line-2 px-1.5 py-px font-mono text-[11px] text-mute;
+  }
+}

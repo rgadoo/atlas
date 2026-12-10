@@ -1,0 +1,506 @@
+// Atlas data model: 17 tables in 6 groups.
+// Rule of thumb: store facts here; scores, flags and activity status are
+// worked out in src/lib/scoring from these facts and are never stored by hand.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Organisation & people ─────────────────────────
+
+model BusinessArea {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String        @unique
+  code         String        @unique
+  color        String        @default("#8B93A1")
+  sortOrder    Int           @default(0) @map("sort_order")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  teams        Team[]
+  applications Application[]
+
+  @@map("business_area")
+}
+
+model Team {
+  id            String          @id @default(uuid()) @db.Uuid
+  name          String          @unique
+  businessAreaId String?         @map("business_area_id") @db.Uuid
+  businessArea   BusinessArea?    @relation(fields: [businessAreaId], references: [id])
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  people        Person[]
+  positions     Position[]
+  integrations  Integration[]
+
+  @@map("team")
+}
+
+model Person {
+  id          String       @id @default(uuid()) @db.Uuid
+  fullName    String       @map("full_name")
+  email       String?      @unique
+  jobTitle    String?      @map("job_title")
+  teamId      String?      @map("team_id") @db.Uuid
+  team        Team?        @relation(fields: [teamId], references: [id])
+  aliases     String[]     @default([])
+  isActive    Boolean      @default(true) @map("is_active")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  assignments Assignment[]
+  filled      Position[]   @relation("FilledBy")
+
+  @@map("person")
+}
+
+enum PositionStatus {
+  open
+  filled
+
+  @@map("position_status")
+}
+
+model Position {
+  id               String         @id @default(uuid()) @db.Uuid
+  title            String
+  teamId           String?        @map("team_id") @db.Uuid
+  team             Team?          @relation(fields: [teamId], references: [id])
+  status           PositionStatus @default(open)
+  filledByPersonId String?        @map("filled_by_person_id") @db.Uuid
+  filledBy         Person?        @relation("FilledBy", fields: [filledByPersonId], references: [id])
+  openedOn         DateTime?      @map("opened_on") @db.Date
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  assignments      Assignment[]
+
+  @@map("position")
+}
+
+enum Role {
+  business_owner
+  dev_manager
+  principal_architect
+  developer
+  dba
+  analyst
+  other
+
+  @@map("role")
+}
+
+/// One person OR one open position, in one role, on one app.
+/// A CHECK constraint in the migration enforces "exactly one of person_id / position_id".
+model Assignment {
+  id            String      @id @default(uuid()) @db.Uuid
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  role          Role
+  personId      String?     @map("person_id") @db.Uuid
+  person        Person?     @relation(fields: [personId], references: [id])
+  positionId    String?     @map("position_id") @db.Uuid
+  position      Position?   @relation(fields: [positionId], references: [id])
+  isPrimary     Boolean     @default(false) @map("is_primary")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([applicationId, role, personId])
+  @@unique([applicationId, role, positionId])
+  @@index([personId])
+  @@map("assignment")
+}
+
+// ───────────────────────────── Applications ─────────────────────────────
+
+enum Lifecycle {
+  planned
+  active
+  maintenance
+  retiring
+  retired
+
+  @@map("lifecycle")
+}
+
+enum Sourcing {
+  in_house
+  vendor
+  saas
+
+  @@map("sourcing")
+}
+
+model Application {
+  id               String                  @id @default(uuid()) @db.Uuid
+  code             String                  @unique
+  name             String
+  description      String                  @default("")
+  businessAreaId    String                  @map("business_area_id") @db.Uuid
+  businessArea      BusinessArea             @relation(fields: [businessAreaId], references: [id])
+  tier             Int?
+  lifecycle        Lifecycle               @default(active)
+  sourcing         Sourcing                @default(in_house)
+  dataTags         String[]                @default([]) @map("data_tags")
+  stackRaw         String?                 @map("stack_raw")
+  archivedAt       DateTime?               @map("archived_at") @db.Timestamptz
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz
+  assignments      Assignment[]
+  assessments      Assessment[]
+  notes            Note[]
+  stack            ApplicationTechnology[]
+  integrationsFrom Integration[]           @relation("IntegrationFromApp")
+  integrationsTo   Integration[]           @relation("IntegrationToApp")
+  sourceLinks      SourceLink[]
+  signals          Signal[]
+  activities       Activity[]
+
+  @@index([businessAreaId])
+  @@map("application")
+}
+
+enum TimeDecision {
+  tolerate
+  invest
+  migrate
+  eliminate
+
+  @@map("time_decision")
+}
+
+model Assessment {
+  id             String        @id @default(uuid()) @db.Uuid
+  applicationId  String        @map("application_id") @db.Uuid
+  application    Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  assessedOn     DateTime      @map("assessed_on") @db.Date
+  assessedBy     String        @map("assessed_by")
+  knowledgeScore Int           @map("knowledge_score")
+  timeDecision   TimeDecision? @map("time_decision")
+  summary        String        @default("")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([applicationId, assessedOn(sort: Desc)])
+  @@map("assessment")
+}
+
+enum NoteKind {
+  interview
+  question
+  decision
+  risk
+
+  @@map("note_kind")
+}
+
+model Note {
+  id            String      @id @default(uuid()) @db.Uuid
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  kind          NoteKind
+  body          String
+  author        String
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([applicationId])
+  @@map("note")
+}
+
+// ────────────────────────────── Technology ──────────────────────────────
+
+enum TechCategory {
+  runtime
+  framework
+  data_access
+  database
+  os
+  hosting
+  language
+  tool
+
+  @@map("tech_category")
+}
+
+enum DatesSource {
+  endoflife
+  vendor
+  manual
+
+  @@map("dates_source")
+}
+
+/// One row per version (".NET 8", "SQL Server 2019").
+model Technology {
+  id             String                  @id @default(uuid()) @db.Uuid
+  name           String                  @unique
+  family         String
+  version        String?
+  category       TechCategory
+  vendor         String?
+  supportEnd     DateTime?               @map("support_end") @db.Date
+  securityEnd    DateTime?               @map("security_end") @db.Date
+  supportNote    String?                 @map("support_note")
+  isLts          Boolean                 @default(false) @map("is_lts")
+  eolProduct     String?                 @map("eol_product")
+  eolCycle       String?                 @map("eol_cycle")
+  datesSource    DatesSource             @default(manual) @map("dates_source")
+  datesCheckedOn DateTime?               @map("dates_checked_on") @db.Date
+  advisory       String?
+  aliases        String[]                @default([])
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime                @updatedAt @map("updated_at") @db.Timestamptz
+  usedBy         ApplicationTechnology[]
+
+  @@map("technology")
+}
+
+enum StackStatus {
+  current
+  target
+
+  @@map("stack_status")
+}
+
+model ApplicationTechnology {
+  id            String      @id @default(uuid()) @db.Uuid
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  technologyId  String      @map("technology_id") @db.Uuid
+  technology    Technology  @relation(fields: [technologyId], references: [id])
+  status        StackStatus @default(current)
+  note          String?
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([applicationId, technologyId, status])
+  @@index([technologyId])
+  @@map("application_technology")
+}
+
+// ───────────────────────────── Integrations ─────────────────────────────
+
+model ExternalSystem {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String        @unique
+  ownerOrg     String?       @map("owner_org")
+  description  String        @default("")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  flowsFrom    Integration[] @relation("IntegrationFromExt")
+  flowsTo      Integration[] @relation("IntegrationToExt")
+
+  @@map("external_system")
+}
+
+enum IntegrationMethod {
+  rest_api
+  file
+  sftp
+  database_link
+  message_queue
+  other
+
+  @@map("integration_method")
+}
+
+/// One hop of data. CHECK constraints in the migration enforce exactly one "from" and one "to".
+model Integration {
+  id                String            @id @default(uuid()) @db.Uuid
+  fromApplicationId String?           @map("from_application_id") @db.Uuid
+  fromApplication   Application?      @relation("IntegrationFromApp", fields: [fromApplicationId], references: [id], onDelete: Cascade)
+  fromExternalId    String?           @map("from_external_id") @db.Uuid
+  fromExternal      ExternalSystem?   @relation("IntegrationFromExt", fields: [fromExternalId], references: [id], onDelete: Cascade)
+  toApplicationId   String?           @map("to_application_id") @db.Uuid
+  toApplication     Application?      @relation("IntegrationToApp", fields: [toApplicationId], references: [id], onDelete: Cascade)
+  toExternalId      String?           @map("to_external_id") @db.Uuid
+  toExternal        ExternalSystem?   @relation("IntegrationToExt", fields: [toExternalId], references: [id], onDelete: Cascade)
+  method            IntegrationMethod
+  frequency         String            @default("")
+  dataTags          String[]          @default([]) @map("data_tags")
+  ownerTeamId       String?           @map("owner_team_id") @db.Uuid
+  ownerTeam         Team?             @relation(fields: [ownerTeamId], references: [id])
+  description       String            @default("")
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("integration")
+}
+
+// ──────────────────────────────── Pulse ────────────────────────────────
+
+enum SourceKind {
+  github
+  jenkins
+  endoflife
+  veracode
+  dependabot
+  azure_repos
+  azure_pipelines
+  github_actions
+  sonarqube
+  servicenow
+  monitoring
+  jira
+  sharepoint
+  cloud_cost
+  manual
+  atlas
+
+  @@map("source_kind")
+}
+
+enum SourceStatus {
+  connected
+  not_connected
+  error
+
+  @@map("source_status")
+}
+
+model DataSource {
+  id         String       @id @default(uuid()) @db.Uuid
+  kind       SourceKind   @unique
+  name       String
+  baseUrl    String?      @map("base_url")
+  /// Non-secret settings only (org, folder). Tokens live in env vars.
+  settings   Json         @default("{}")
+  /// Name of the environment variable that holds the token, never the token itself.
+  secretEnv  String?      @map("secret_env")
+  status     SourceStatus @default(not_connected)
+  lastSyncAt DateTime?    @map("last_sync_at") @db.Timestamptz
+  lastError  String?      @map("last_error")
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  links      SourceLink[]
+  signals    Signal[]
+
+  @@map("data_source")
+}
+
+enum LinkKind {
+  repository
+  pipeline
+  security_profile
+  service
+  project
+  docs
+
+  @@map("link_kind")
+}
+
+enum LinkStatus {
+  suggested
+  linked
+  rejected
+
+  @@map("link_status")
+}
+
+model SourceLink {
+  id            String      @id @default(uuid()) @db.Uuid
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  dataSourceId  String      @map("data_source_id") @db.Uuid
+  dataSource    DataSource  @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+  linkKind      LinkKind    @map("link_kind")
+  externalRef   String      @map("external_ref")
+  status        LinkStatus  @default(suggested)
+  isPrimary     Boolean     @default(false) @map("is_primary")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  signals       Signal[]
+
+  @@unique([dataSourceId, linkKind, externalRef, applicationId])
+  @@map("source_link")
+}
+
+enum SignalStatus {
+  ok
+  warn
+  risk
+  none
+
+  @@map("signal_status")
+}
+
+/// One dated measurement. The current value = the latest row per (application, metric).
+model Signal {
+  id            String       @id @default(uuid()) @db.Uuid
+  applicationId String       @map("application_id") @db.Uuid
+  application   Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  dataSourceId  String       @map("data_source_id") @db.Uuid
+  dataSource    DataSource   @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+  sourceLinkId  String?      @map("source_link_id") @db.Uuid
+  sourceLink    SourceLink?  @relation(fields: [sourceLinkId], references: [id], onDelete: SetNull)
+  metric        String
+  valueNum      Float?       @map("value_num")
+  valueText     String?      @map("value_text")
+  status        SignalStatus @default(none)
+  detail        Json?
+  capturedAt    DateTime     @map("captured_at") @db.Timestamptz
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([applicationId, metric, capturedAt(sort: Desc)])
+  @@index([metric, capturedAt(sort: Desc)])
+  @@map("signal")
+}
+
+// ───────────────────────────── Housekeeping ─────────────────────────────
+
+enum ActivityKind {
+  score_change
+  note
+  import
+  sync
+  link
+  edit
+  alert
+
+  @@map("activity_kind")
+}
+
+/// Home feed, each app's History tab, and the audit trail.
+model Activity {
+  id            String       @id @default(uuid()) @db.Uuid
+  occurredAt    DateTime     @default(now()) @map("occurred_at") @db.Timestamptz
+  applicationId String?      @map("application_id") @db.Uuid
+  application   Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  kind          ActivityKind
+  summary       String
+  actor         String
+  detail        Json?
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([occurredAt(sort: Desc)])
+  @@index([applicationId, occurredAt(sort: Desc)])
+  @@map("activity")
+}
+
+enum ImportStatus {
+  draft
+  applied
+  discarded
+
+  @@map("import_status")
+}
+
+model ImportRun {
+  id        String       @id @default(uuid()) @db.Uuid
+  fileName  String       @map("file_name")
+  status    ImportStatus @default(draft)
+  columnMap Json         @default("{}") @map("column_map")
+  rows      Json         @default("[]")
+  counts    Json         @default("{}")
+  appliedAt DateTime?    @map("applied_at") @db.Timestamptz
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("import_run")
+}

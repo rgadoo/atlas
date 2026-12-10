@@ -1,0 +1,145 @@
+/**
+ * Request-time data for the screens. Each loader waits for a request
+ * (connection()), so pages are never prerendered at build time when no
+ * database is around, and React's cache() shares one load per request.
+ */
+import { cache } from "react";
+import { connection } from "next/server";
+import { prisma } from "@/lib/db";
+import { M } from "@/lib/metrics";
+import { loadPortfolio } from "@/lib/portfolio";
+
+/** Integrations whose app ends (if any) are not archived: archived apps have no page to link to. */
+export const LIVE_FLOW = {
+  AND: [
+    { OR: [{ fromApplicationId: null }, { fromApplication: { archivedAt: null } }] },
+    { OR: [{ toApplicationId: null }, { toApplication: { archivedAt: null } }] },
+  ],
+};
+
+/** Route params may arrive still percent-encoded; a malformed sequence is kept as typed. */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+export const getToday = cache(async () => {
+  await connection();
+  return new Date();
+});
+
+export const getPortfolio = cache(async () => loadPortfolio(prisma, await getToday()));
+
+export const getShell = cache(async () => {
+  await connection();
+  const [areas, openPositions, apps, sources, people, manual] = await Promise.all([
+    prisma.businessArea.findMany({
+      orderBy: { sortOrder: "asc" },
+      include: { _count: { select: { applications: { where: { archivedAt: null } } } } },
+    }),
+    prisma.position.count({ where: { status: "open" } }),
+    prisma.application.count({ where: { archivedAt: null } }),
+    prisma.dataSource.findMany({ where: { status: "connected", kind: { notIn: ["manual", "atlas"] } } }),
+    prisma.person.count({ where: { isActive: true } }),
+    prisma.dataSource.findUnique({ where: { kind: "manual" } }),
+  ]);
+  const github = sources.find((s) => s.kind === "github");
+  return {
+    areas: areas.map((a) => ({ code: a.code, name: a.name, color: a.color, count: a._count.applications })),
+    openPositions,
+    apps,
+    liveSources: sources.length,
+    people,
+    githubSyncedAt: github?.lastSyncAt ?? null,
+    /** True only while the database holds the bundled fictional sample (see prisma/seed.ts). */
+    isSample: (manual?.settings as { sample?: string } | null)?.sample === "complete",
+  };
+});
+
+/** Portfolio score per week for the last 12 weeks, from the nightly atlas.score snapshots. */
+export const getScoreTrend = cache(async () => {
+  const today = await getToday();
+  const since = new Date(today.getTime() - 84 * 86_400_000);
+  const rows = await prisma.signal.findMany({
+    where: { metric: "atlas.score", capturedAt: { gte: since }, valueNum: { not: null }, application: { archivedAt: null } },
+    select: { applicationId: true, valueNum: true, capturedAt: true },
+    orderBy: { capturedAt: "asc" },
+  });
+  // Latest value per app per week, then the average across apps.
+  const weeks = new Map<number, Map<string, number>>();
+  for (const r of rows) {
+    const w = Math.floor((today.getTime() - r.capturedAt.getTime()) / (7 * 86_400_000));
+    if (!weeks.has(w)) weeks.set(w, new Map());
+    weeks.get(w)!.set(r.applicationId, r.valueNum!);
+  }
+  return [...weeks.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([, apps]) => Math.round([...apps.values()].reduce((a, b) => a + b, 0) / apps.size));
+});
+
+export const getActivity = cache(async (applicationId?: string, take = 8) => {
+  await connection();
+  return prisma.activity.findMany({
+    where: applicationId ? { applicationId } : {},
+    orderBy: { occurredAt: "desc" },
+    take,
+    include: { application: { select: { code: true, name: true, archivedAt: true } } },
+  });
+});
+
+export interface SignalRow {
+  metric: string;
+  valueNum: number | null;
+  valueText: string | null;
+  status: string;
+  detail: unknown;
+  capturedAt: Date;
+  source: string;
+}
+
+/** Everything one app's pages need beyond its portfolio summary. */
+export const getAppDetail = cache(async (code: string) => {
+  const apps = await getPortfolio();
+  const key = safeDecode(code).trim().toUpperCase();
+  const app = apps.find((a) => a.code.toUpperCase() === key);
+  if (!app) return null;
+  const today = await getToday();
+  const [integrations, notes, latest, links, scoreHistory] = await Promise.all([
+    prisma.integration.findMany({
+      where: { AND: [{ OR: [{ fromApplicationId: app.id }, { toApplicationId: app.id }] }, LIVE_FLOW] },
+      include: { fromApplication: true, toApplication: true, fromExternal: true, toExternal: true, ownerTeam: true },
+    }),
+    prisma.note.findMany({ where: { applicationId: app.id }, orderBy: { createdAt: "desc" } }),
+    prisma.$queryRaw<{ metric: string; value_num: number | null; value_text: string | null; status: string; detail: unknown; captured_at: Date; kind: string }[]>`
+      SELECT DISTINCT ON (s.metric) s.metric, s.value_num, s.value_text, s.status::text AS status, s.detail, s.captured_at, d.kind::text AS kind
+      FROM signal s JOIN data_source d ON d.id = s.data_source_id
+      WHERE s.application_id = ${app.id}::uuid
+      ORDER BY s.metric, s.captured_at DESC, s.id DESC`,
+    prisma.sourceLink.findMany({ where: { applicationId: app.id }, include: { dataSource: true } }),
+    prisma.signal.findMany({
+      where: { applicationId: app.id, metric: "atlas.score", valueNum: { not: null }, capturedAt: { gte: new Date(today.getTime() - 84 * 86_400_000) } },
+      orderBy: { capturedAt: "asc" },
+    }),
+  ]);
+  const signals = new Map<string, SignalRow>(
+    latest.map((r) => [r.metric, { metric: r.metric, valueNum: r.value_num, valueText: r.value_text, status: r.status, detail: r.detail, capturedAt: r.captured_at, source: r.kind }]),
+  );
+  // Same rule on every app tab: a failed security policy or a failing build puts a dot on Pulse 360.
+  const pulseAlert = signals.get(M.veracodePolicy)?.status === "risk" || signals.get(M.lastBuild)?.status === "risk";
+  return { app, integrations, notes, signals, links, scoreHistory, pulseAlert };
+});
+
+export const getPositions = cache(async () => {
+  await connection();
+  return prisma.position.findMany({
+    where: { status: "open" },
+    include: {
+      team: true,
+      assignments: { where: { application: { archivedAt: null } }, include: { application: { select: { code: true, tier: true } } } },
+    },
+    orderBy: [{ openedOn: "asc" }, { title: "asc" }],
+  });
+});

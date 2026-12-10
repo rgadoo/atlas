@@ -1,0 +1,129 @@
+import Link from "next/link";
+import { getPortfolio, getPositions, getShell } from "@/lib/data";
+import { Avatar, Empty, PageHeader } from "@/components/ui";
+import { appHref, plural } from "@/lib/format";
+import type { AppSummary } from "@/lib/portfolio";
+
+interface Card {
+  id: string;
+  name: string;
+  initials: string;
+  title: string | null;
+  team: string | null;
+  apps: AppSummary[];
+  roles: Set<string>;
+}
+
+export default async function PeoplePage() {
+  const [apps, positions, shell] = await Promise.all([getPortfolio(), getPositions(), getShell()]);
+
+  const cards = new Map<string, Card>();
+  for (const a of apps)
+    for (const p of a.people.filter((x) => !x.open)) {
+      const c = cards.get(p.personId!) ?? { id: p.personId!, name: p.name, initials: p.initials, title: p.jobTitle, team: p.teamName, apps: [], roles: new Set() };
+      if (!c.apps.includes(a)) c.apps.push(a);
+      c.roles.add(p.role);
+      cards.set(p.personId!, c);
+    }
+  const all = [...cards.values()].sort((a, b) => b.apps.length - a.apps.length);
+  const builders = all.filter((c) => c.roles.has("developer"));
+  const leaders = all.filter((c) => !c.roles.has("developer"));
+  const maxApps = Math.max(1, ...all.map((c) => c.apps.length));
+  const singleDev = apps.filter((a) => a.developers === 1).length;
+  const noArch = apps.filter((a) => !a.hasArchitect).length;
+  const teams = new Set(builders.map((b) => b.team).filter(Boolean)).size;
+  const touched = new Set(positions.flatMap((p) => p.assignments.map((x) => x.application.code))).size;
+
+  const note = (c: Card) => {
+    if (!c.roles.has("developer")) return { text: `${[...c.roles].map((r) => r.replaceAll("_", " ")).join(", ")} on ${plural(c.apps.length, "app")}`, tone: "text-mute" };
+    const only = c.apps.filter((a) => a.developers === 1).length;
+    if (only) return { text: `Only developer on ${only} ${only === 1 ? "app" : "apps"}`, tone: "text-critical" };
+    const leadT1 = c.apps.filter((a) => a.tier === 1 && a.people.some((p) => p.personId === c.id && p.role === "developer" && p.isPrimary)).length;
+    if (leadT1) return { text: `Lead on ${leadT1} Tier 1 ${leadT1 === 1 ? "app" : "apps"}`, tone: "text-watch" };
+    return { text: "Shared coverage on all apps", tone: "text-mute" };
+  };
+
+  const PersonCard = ({ c }: { c: Card }) => {
+    const n = note(c);
+    const load = c.apps.length / maxApps;
+    return (
+      <div className="panel p-4">
+        <div className="flex items-center gap-3">
+          <Avatar name={c.name} initials={c.initials} size={40} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold">{c.name}</div>
+            <div className="truncate text-[12.5px] text-mute">{[c.title, c.team].filter(Boolean).join(" · ")}</div>
+          </div>
+          <div className="text-right"><div className="text-[20px] leading-none font-semibold">{c.apps.length}</div><div className="text-[11px] text-faint">apps</div></div>
+        </div>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
+          <div className={`h-full ${load > 0.7 ? "bg-critical" : load > 0.45 ? "bg-watch" : "bg-good"}`} style={{ width: `${load * 100}%` }} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {c.apps.slice(0, 6).map((a) => (
+            <Link key={a.code} href={appHref(a.code)} className="chip font-mono text-[11px] hover:border-faint">{a.code}</Link>
+          ))}
+          {c.apps.length > 6 && <span className="chip font-mono text-[11px]">+{c.apps.length - 6}</span>}
+        </div>
+        <div className={`mt-2.5 text-[13px] ${n.tone}`}>{n.text}</div>
+      </div>
+    );
+  };
+
+  return (
+    <div>
+      <PageHeader eyebrow="People" title="People & staffing" sub="Who keeps each app running, and where the coverage is thin." />
+      <div className="mb-5 grid grid-cols-4 gap-4">
+        <div className="panel p-4"><div className="lbl">People</div><div className="mt-2 text-[32px] leading-none font-semibold">{shell.people}</div><div className="mt-2 text-[13px] text-mute">across {teams} teams</div></div>
+        <div className="panel bg-gradient-to-br from-[#231c10] to-panel p-4"><div className="lbl">Open positions</div><div className="mt-2 text-[32px] leading-none font-semibold text-watch">{positions.length}</div><div className="mt-2 text-[13px] text-mute">touching {touched} apps</div></div>
+        <Link href="/applications?filter=single-dev" className="panel bg-gradient-to-br from-[#241513] to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>
+        <Link href="/applications?filter=no-architect" className="panel p-4"><div className="lbl">No architect</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">apps with no architect named</div></Link>
+      </div>
+
+      <div className="grid grid-cols-[1fr_380px] gap-5">
+        <div className="flex flex-col gap-6">
+          <section>
+            <h2 className="mb-3 text-[17px] font-semibold">Developers <span className="text-[13px] font-normal text-mute">most apps first</span></h2>
+            <div className="grid grid-cols-2 gap-3">{builders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
+            {builders.length === 0 && <Empty>No one recorded yet.</Empty>}
+          </section>
+          <section>
+            <h2 className="mb-3 text-[17px] font-semibold">Owners, managers & architects</h2>
+            <div className="grid grid-cols-2 gap-3">{leaders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
+            {leaders.length === 0 && <Empty>No one recorded yet.</Empty>}
+          </section>
+        </div>
+        <aside className="panel self-start p-5">
+          <div className="mb-4 flex items-baseline">
+            <h2 className="text-[17px] font-semibold">Open positions</h2>
+            <span className="ml-auto font-mono text-[13px] text-watch">{positions.length}</span>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            {positions.map((p) => {
+              const tiers = p.assignments.map((x) => x.application.tier).filter((t): t is number => t !== null);
+              const top = tiers.length ? Math.min(...tiers) : null;
+              return (
+                <div key={p.id} className="rounded-[10px] border border-dashed border-[#5a4320] p-3">
+                  <div className="flex items-center">
+                    <span className="text-[14.5px] font-semibold">{p.title}</span>
+                    {top && <span className="chip ml-auto text-[11px]">Tier {top}</span>}
+                  </div>
+                  <div className="mt-1 text-[12.5px] text-mute">
+                    {p.team?.name ?? "No team"}
+                    {p.assignments.length === 0 && " · not on any app yet"}
+                    {p.assignments.map((x) => (
+                      <span key={x.id}>
+                        {" · "}
+                        <Link href={appHref(x.application.code)} className="font-mono hover:text-ink">{x.application.code}</Link>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

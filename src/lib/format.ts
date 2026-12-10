@@ -1,0 +1,62 @@
+import { calendarDay, type Band } from "@/lib/scoring";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export const monthYear = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+export const dayMonth = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+export const fullDate = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+
+export function ago(d: Date, now: Date): string {
+  const mins = Math.round((now.getTime() - d.getTime()) / 60_000);
+  if (mins < 60) return `${Math.max(1, mins)} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return `${days}d ago`;
+}
+
+/** Whole calendar days from a to b (see calendarDay: stored dates as-is, instants in the team's time zone). */
+export const daysBetween = (a: Date, b: Date) => Math.round((calendarDay(b).getTime() - calendarDay(a).getTime()) / 86_400_000);
+
+export const BAND: Record<Band, { label: string; color: string; text: string }> = {
+  good: { label: "Good", color: "var(--color-good)", text: "text-good" },
+  watch: { label: "Watch", color: "var(--color-watch)", text: "text-watch" },
+  critical: { label: "Critical", color: "var(--color-critical)", text: "text-critical" },
+  not_assessed: { label: "Not assessed", color: "var(--color-na)", text: "text-faint" },
+};
+
+export const ACTIVITY_LABEL = { active: "Active", slow: "Slow", dormant: "Dormant", not_synced: "Not synced", no_repo: "No repo" } as const;
+export const ACTIVITY_COLOR = {
+  active: "var(--color-active)",
+  slow: "var(--color-watch)",
+  dormant: "var(--color-faint)",
+  not_synced: "var(--color-na)",
+  no_repo: "var(--color-na)",
+} as const;
+
+/** A search param as one string: the first value if it was repeated, undefined if absent. */
+export const firstParam = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+/** "1 app", "3 apps"; pass the plural for irregular words. */
+export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+/** Link to an app's page; codes may hold any characters, so they are encoded. */
+export const appHref = (code: string, sub = "") => `/applications/${encodeURIComponent(code)}${sub}`;
+
+export const ROLE_LABEL: Record<string, string> = {
+  business_owner: "Business owners",
+  dev_manager: "Dev manager",
+  principal_architect: "Principal architect",
+  developer: "Staff",
+  dba: "DBA",
+  analyst: "Analyst",
+  other: "Other",
+};
+
+/** Stable avatar colour per name. */
+const AV = ["#8B7CF6", "#2DD4BF", "#F472B6", "#FBBF24", "#38BDF8", "#A3E635", "#FB923C"];
+export function avatarColor(name: string): string {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return AV[h % AV.length]!;
+}

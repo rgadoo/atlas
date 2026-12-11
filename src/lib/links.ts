@@ -3,6 +3,7 @@
  * Kept apart from the server action so tests can run it against a scratch database.
  */
 import type { Db } from "@/lib/db";
+import { screenChange } from "@/lib/changes";
 import { primaryLink, repoName, repoRef } from "@/lib/format";
 
 export const LINK_KINDS = [
@@ -50,7 +51,7 @@ export async function applyLinks(db: Db, appId: string, values: LinkValues): Pro
   }
 
   const changes: string[] = [];
-  await db.$transaction(async (tx) => {
+  await screenChange(db, [app.id], async (tx) => {
     for (const k of LINK_KINDS) {
       const ref = wanted[k.field];
       if (ref === undefined) continue;
@@ -77,7 +78,7 @@ export async function applyLinks(db: Db, appId: string, values: LinkValues): Pro
       changes.push(`${k.label}: ${ref}`);
     }
     if (changes.length)
-      await tx.activity.create({ data: { applicationId: app.id, kind: "link", summary: `Links updated · ${changes.join(" · ")}`, actor: "Manual edit" } });
+      await tx.activity.create({ data: { applicationId: app.id, kind: "link", summary: `Links updated · ${changes.join(" · ")}`, actor: "Screen edit" } });
   });
   return { changes };
 }

@@ -1,7 +1,10 @@
 import Link from "next/link";
-import { getPortfolio, getPositions, getShell } from "@/lib/data";
+import { getPortfolio, getPositions, getShell, getVocab } from "@/lib/data";
 import { Avatar, Empty, PageHeader } from "@/components/ui";
-import { appHref, plural } from "@/lib/format";
+import { AdminEditLink } from "@/components/admin-edit";
+import { appHref, plainParams, plural } from "@/lib/format";
+import { FilterBar } from "@/components/filter-bar";
+import { lower, roleLabel } from "@/lib/vocab";
 import type { AppSummary } from "@/lib/portfolio";
 
 interface Card {
@@ -14,29 +17,64 @@ interface Card {
   roles: Set<string>;
 }
 
-export default async function PeoplePage() {
-  const [apps, positions, shell] = await Promise.all([getPortfolio(), getPositions(), getShell()]);
+const ROLES = ["business_owner", "dev_manager", "principal_architect", "developer", "dba", "analyst", "other"];
+
+export default async function PeoplePage({ searchParams }: PageProps<"/people">) {
+  const sp = plainParams(await searchParams);
+  const [apps, allPositions, shell, v] = await Promise.all([getPortfolio(), getPositions(), getShell(), getVocab()]);
+
+  // Filters: which apps count (area, one app), which roles count, then which people show (team, name).
+  const fArea = sp.area?.toUpperCase() ?? "";
+  const fApp = sp.app?.toUpperCase() ?? "";
+  const fRole = ROLES.includes(sp.role ?? "") ? sp.role! : "";
+  const fTeam = sp.team ?? "";
+  const q = (sp.q ?? "").trim().toLowerCase();
+  const inArea = apps.filter((a) => !fArea || a.area.code.toUpperCase() === fArea);
+  const scoped = inArea.filter((a) => !fApp || a.code.toUpperCase() === fApp);
+  const filtered = !!(fArea || fApp || fRole || fTeam || q);
 
   const cards = new Map<string, Card>();
-  for (const a of apps)
-    for (const p of a.people.filter((x) => !x.open)) {
+  for (const a of scoped)
+    for (const p of a.people.filter((x) => !x.open && (!fRole || x.role === fRole))) {
       const c = cards.get(p.personId!) ?? { id: p.personId!, name: p.name, initials: p.initials, title: p.jobTitle, team: p.teamName, apps: [], roles: new Set() };
       if (!c.apps.includes(a)) c.apps.push(a);
       c.roles.add(p.role);
       cards.set(p.personId!, c);
     }
-  const all = [...cards.values()].sort((a, b) => b.apps.length - a.apps.length);
+  const everyone = new Set(apps.flatMap((a) => a.people.filter((p) => !p.open).map((p) => p.personId))).size;
+  const all = [...cards.values()]
+    .filter((c) => (!fTeam || c.team === fTeam) && (!q || c.name.toLowerCase().includes(q) || (c.title ?? "").toLowerCase().includes(q)))
+    .sort((a, b) => b.apps.length - a.apps.length);
+  const scopedCodes = new Set(scoped.map((a) => a.code));
+  const positions = filtered
+    ? allPositions
+        .map((p) => ({ ...p, assignments: p.assignments.filter((x) => scopedCodes.has(x.application.code)) }))
+        .filter((p) => p.assignments.length > 0 && (!fRole || scoped.some((a) => a.people.some((x) => x.positionId === p.id && x.role === fRole))) && (!q || p.title.toLowerCase().includes(q)))
+    : allPositions;
+
+  // Options, each with how many people it would show.
+  const peopleIn = (list: typeof apps) => new Set(list.flatMap((a) => a.people.filter((p) => !p.open).map((p) => p.personId))).size;
+  const areaOptions = [...new Map(apps.map((a) => [a.area.code, a.area])).values()]
+    .sort((x, y) => x.name.localeCompare(y.name))
+    .map((ar) => ({ value: ar.code, label: ar.name, count: peopleIn(apps.filter((a) => a.area.code === ar.code)) }));
+  const appOptions = [...inArea].sort((x, y) => x.name.localeCompare(y.name)).map((a) => ({ value: a.code, label: `${a.name} (${a.code})` }));
+  const roleOptions = ROLES.map((r) => ({ value: r, label: roleLabel(v, r), count: new Set(scoped.flatMap((a) => a.people.filter((p) => !p.open && p.role === r).map((p) => p.personId))).size })).filter(
+    (o) => o.count > 0 || o.value === fRole,
+  );
+  const teamOptions = [...new Set(apps.flatMap((a) => a.people.map((p) => p.teamName)).filter((t): t is string => !!t))].sort().map((t) => ({ value: t, label: t }));
   const builders = all.filter((c) => c.roles.has("developer"));
   const leaders = all.filter((c) => !c.roles.has("developer"));
   const maxApps = Math.max(1, ...all.map((c) => c.apps.length));
-  const singleDev = apps.filter((a) => a.developers === 1).length;
-  const noArch = apps.filter((a) => !a.hasArchitect).length;
+  // The tiles describe the apps in view: all of them, or the chosen area or app.
+  const singleDev = scoped.filter((a) => a.developers === 1).length;
+  const noArch = scoped.filter((a) => !a.hasArchitect).length;
+  const appsHref = (filter: string) => `/applications?filter=${filter}${fArea ? `&area=${encodeURIComponent(fArea)}` : ""}`;
   const teams = new Set(builders.map((b) => b.team).filter(Boolean)).size;
-  const withPeople = apps.filter((a) => a.people.some((p) => !p.open)).length;
+  const withPeople = scoped.filter((a) => a.people.some((p) => !p.open)).length;
   const touched = new Set(positions.flatMap((p) => p.assignments.map((x) => x.application.code))).size;
 
   const note = (c: Card) => {
-    if (!c.roles.has("developer")) return { text: `${[...c.roles].map((r) => r.replaceAll("_", " ")).join(", ")} on ${plural(c.apps.length, "app")}`, tone: "text-mute" };
+    if (!c.roles.has("developer")) return { text: `${[...c.roles].map((r) => lower(roleLabel(v, r))).join(", ")} on ${plural(c.apps.length, "app")}`, tone: "text-mute" };
     const only = c.apps.filter((a) => a.developers === 1).length;
     if (only) return { text: `Only developer on ${only} ${only === 1 ? "app" : "apps"}`, tone: "text-critical" };
     const leadT1 = c.apps.filter((a) => a.tier === 1 && a.people.some((p) => p.personId === c.id && p.role === "developer" && p.isPrimary)).length;
@@ -74,16 +112,28 @@ export default async function PeoplePage() {
 
   return (
     <div>
-      <PageHeader eyebrow="People" title="People & staffing" sub="Who keeps each app running, and where the coverage is thin." />
+      <PageHeader eyebrow={v.people} title={`${v.people} & staffing`} sub="Who keeps each app running, and where the coverage is thin." right={<AdminEditLink href="/admin/people" />} />
+      <FilterBar
+        params={sp}
+        search={{ key: "q", placeholder: "Find a person or job title", value: sp.q ?? "" }}
+        filters={[
+          { key: "area", label: v.businessArea, options: areaOptions, value: (fArea && areaOptions.find((o) => o.value.toUpperCase() === fArea)?.value) || sp.area || "" },
+          { key: "app", label: v.application, options: appOptions, value: (fApp && appOptions.find((o) => o.value.toUpperCase() === fApp)?.value) || sp.app || "" },
+          { key: "role", label: "Role", options: roleOptions, value: fRole },
+          ...(teamOptions.length ? [{ key: "team", label: "Team", options: teamOptions, value: fTeam }] : []),
+        ]}
+        shown={`${plural(all.length, "person", "people")} of ${everyone}`}
+      />
       <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
-        <div className="panel p-4"><div className="lbl">People</div><div className="mt-2 text-[32px] leading-none font-semibold">{shell.people}</div><div className="mt-2 text-[13px] text-mute">{teams ? `across ${plural(teams, "team")}` : `named on ${plural(withPeople, "app")}`}</div></div>
+        <div className="panel p-4"><div className="lbl">{v.people}</div><div className="mt-2 text-[32px] leading-none font-semibold">{filtered ? all.length : shell.people}</div><div className="mt-2 text-[13px] text-mute">{teams ? `across ${plural(teams, "team")}` : `named on ${plural(withPeople, "app")}`}</div></div>
         {positions.length > 0 && <div className="panel bg-gradient-to-br from-warn-soft to-panel p-4"><div className="lbl">Open positions</div><div className="mt-2 text-[32px] leading-none font-semibold text-watch">{positions.length}</div><div className="mt-2 text-[13px] text-mute">touching {plural(touched, "app")}</div></div>}
         {/* Only meaningful once developers are recorded: before that every app would "have none". */}
-        {builders.length > 0 && <Link href="/applications?filter=single-dev" className="panel bg-gradient-to-br from-risk-soft to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>}
-        {withPeople > 0 && <Link href="/applications?filter=no-architect" className="panel p-4"><div className="lbl">No architect named</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">of {plural(apps.length, "app")}</div></Link>}
+        {builders.length > 0 && <Link href={appsHref("single-dev")} className="panel bg-gradient-to-br from-risk-soft to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>}
+        {withPeople > 0 && <Link href={appsHref("no-architect")} className="panel p-4"><div className="lbl">No architect named</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">of {plural(scoped.length, "app")}</div></Link>}
       </div>
 
-      {all.length === 0 && <Empty>No people recorded yet. Owner, manager, architect and developer columns in your sheet fill this page in.</Empty>}
+      {all.length === 0 && filtered && <Empty>Nobody matches these filters.</Empty>}
+      {all.length === 0 && !filtered && <Empty>No people recorded yet. Owner, manager, architect and developer columns in your sheet fill this page in.</Empty>}
       <div className={`grid grid-cols-1 gap-5 ${positions.length ? "xl:grid-cols-[1fr_380px]" : ""}`}>
         <div className="flex flex-col gap-6">
           {builders.length > 0 && (

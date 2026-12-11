@@ -25,7 +25,7 @@ describe.skipIf(!url)("applying imports", () => {
   let db: PrismaClient;
 
   async function importSheet(rows: string[][], decisions = {}) {
-    const run = await db.importRun.create({
+    const run = await db.changeSet.create({
       data: { fileName: "inventory.xlsx", rows: [{ name: "Apps", rows }], columnMap: { sheet: 0, headerRow: 1, columns: guessColumns(rows[1]!) }, decisions },
     });
     const { plan } = await planForRun(db, run);
@@ -36,7 +36,7 @@ describe.skipIf(!url)("applying imports", () => {
   beforeAll(async () => {
     assertEdgeDatabase(url!);
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-    await db.$executeRawUnsafe(`TRUNCATE TABLE signal, source_link, data_source, activity, import_run, note, assessment, integration, external_system, application_technology, technology, assignment, position, application, person, team, business_area RESTART IDENTITY CASCADE`);
+    await db.$executeRawUnsafe(`TRUNCATE TABLE signal, source_link, data_source, activity, change, change_set, note, assessment, integration, external_system, application_technology, technology, assignment, position, application, person, team, business_area RESTART IDENTITY CASCADE`);
     await loadCatalog(db);
   }, 30_000);
   afterAll(async () => db?.$disconnect());
@@ -63,6 +63,23 @@ describe.skipIf(!url)("applying imports", () => {
     expect(await db.person.count()).toBe(9);
     expect(await db.position.count({ where: { status: "open" } })).toBe(2);
     expect(await db.activity.count({ where: { kind: "import" } })).toBe(4);
+
+    // The change log: every filled-in field of a new app, set from empty, under this import's change set.
+    const log = await db.change.findMany({ where: { applicationId: bhb.id }, include: { changeSet: true } });
+    expect(new Set(log.map((c) => c.changeSet.fileName))).toEqual(new Set(["inventory.xlsx"]));
+    expect(log.every((c) => c.oldValue === null)).toBe(true);
+    const value = Object.fromEntries(log.map((c) => [c.field, c.newValue]));
+    expect(value).toMatchObject({
+      code: "BHB",
+      name: "Billing Hub",
+      business_area: "Finance",
+      tier: 1,
+      "role.business_owner": ["Alex Chen (primary)", "Morgan Hale"],
+      "role.developer": ["Sam Ortiz (primary)", "Open position: Senior Developer", "Riya Kapoor"],
+      "link.repository": "org/billing-hub",
+    });
+    expect(value).not.toHaveProperty("archived");
+    expect(value).not.toHaveProperty("role.principal_architect");
   });
 
   it("re-importing the same file changes nothing and opens no duplicate positions", async () => {
@@ -72,6 +89,9 @@ describe.skipIf(!url)("applying imports", () => {
     expect(result).toEqual({ added: 0, updated: 0 });
     expect(await db.position.count()).toBe(2);
     expect(await db.person.count()).toBe(9);
+    // Nothing changed, so nothing is logged.
+    const last = await db.changeSet.findFirstOrThrow({ orderBy: { createdAt: "desc" }, include: { changes: true } });
+    expect(last.changes).toEqual([]);
   });
 
   it("an edited file updates only what changed, and learns a spelling", async () => {
@@ -83,16 +103,16 @@ describe.skipIf(!url)("applying imports", () => {
     V2[4]![1] = "Route Planner (RPL)";
     V2[4]![6] = "Claire Dubois";
 
-    const first = await db.importRun.create({ data: { fileName: "v2.xlsx", rows: [{ name: "Apps", rows: V2 }], columnMap: { sheet: 0, headerRow: 1, columns: guessColumns(V2[1]!) } } });
+    const first = await db.changeSet.create({ data: { fileName: "v2.xlsx", rows: [{ name: "Apps", rows: V2 }], columnMap: { sheet: 0, headerRow: 1, columns: guessColumns(V2[1]!) } } });
     const asked = await planForRun(db, first);
     expect(asked.plan.blocking).toBe(1);
     await expect(applyRun(db, first.id)).rejects.toThrow("Answer the questions about people first.");
     // The failed apply rolled back: the run is still a draft.
-    expect((await db.importRun.findUniqueOrThrow({ where: { id: first.id } })).status).toBe("draft");
+    expect((await db.changeSet.findUniqueOrThrow({ where: { id: first.id } })).status).toBe("draft");
 
     const sam = await db.person.findFirstOrThrow({ where: { fullName: "Sam Ortiz" } });
-    await db.importRun.update({ where: { id: first.id }, data: { decisions: { people: { "sam ortis": `same:${sam.id}` } } } });
-    const { plan } = await planForRun(db, (await db.importRun.findUniqueOrThrow({ where: { id: first.id } })));
+    await db.changeSet.update({ where: { id: first.id }, data: { decisions: { people: { "sam ortis": `same:${sam.id}` } } } });
+    const { plan } = await planForRun(db, (await db.changeSet.findUniqueOrThrow({ where: { id: first.id } })));
     expect(plan.rows.map((r) => [r.code, r.status, r.changes])).toEqual([
       ["BHB", "update", ["Tier: 1 → 2", "Developers: − Riya Kapoor", "Stack: + .NET 10, − .NET 8"]],
       ["BPL", "same", []],
@@ -105,5 +125,22 @@ describe.skipIf(!url)("applying imports", () => {
     const bpl = await db.application.findUniqueOrThrow({ where: { code: "BPL" }, include: { assignments: true } });
     expect(bpl.assignments.filter((a) => a.role === "developer")).toHaveLength(2);
     expect(await db.position.count()).toBe(2);
+
+    // Logged field by field, old value to new.
+    const logged = await db.change.findMany({ where: { changeSetId: first.id }, include: { application: true } });
+    const byApp = (code: string) => Object.fromEntries(logged.filter((c) => c.application.code === code).map((c) => [c.field, [c.oldValue, c.newValue]]));
+    expect(byApp("BHB")).toEqual({
+      tier: [1, 2],
+      "role.developer": [
+        ["Sam Ortiz (primary)", "Open position: Senior Developer", "Riya Kapoor"],
+        ["Sam Ortiz (primary)", "Open position: Senior Developer"],
+      ],
+      stack: [
+        [".NET 8", "ASP.NET Web Forms", "On-premises", "SQL Server 2019"],
+        [".NET 10", "ASP.NET Web Forms", "On-premises", "SQL Server 2019"],
+      ],
+    });
+    expect(byApp("RPL")).toEqual({ "role.principal_architect": [null, ["Claire Dubois"]] });
+    expect(byApp("BPL")).toEqual({});
   });
 });

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { getShell, getToday } from "@/lib/data";
 import { ago } from "@/lib/format";
@@ -23,13 +24,14 @@ const RULES = [
   ["Same app twice", "The first row counts; later ones are listed"],
 ];
 
-const STATUS = { draft: "chip chip-warn", applied: "chip chip-ok", discarded: "chip" } as const;
-const STATUS_LABEL = { draft: "Draft", applied: "Applied", discarded: "Discarded" } as const;
+const STATUS = { draft: "chip chip-warn", applied: "chip chip-ok", discarded: "chip", undone: "chip" } as const;
+const STATUS_LABEL = { draft: "Draft", applied: "Applied", discarded: "Discarded", undone: "Undone" } as const;
 
 export default async function ImportPage() {
   await connection();
+  await requireAdmin("/import");
   const [runs, shell, today] = await Promise.all([
-    prisma.importRun.findMany({ orderBy: { createdAt: "desc" }, take: 12, select: { id: true, fileName: true, status: true, createdAt: true, appliedAt: true, counts: true } }),
+    prisma.changeSet.findMany({ where: { source: "import" }, orderBy: { createdAt: "desc" }, take: 12, select: { id: true, fileName: true, status: true, createdAt: true, appliedAt: true, counts: true } }),
     getShell(),
     getToday(),
   ]);

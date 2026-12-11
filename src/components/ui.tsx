@@ -84,7 +84,7 @@ export function Panel({ title, sub, action, children, className = "" }: { title?
   );
 }
 
-export function PageHeader({ eyebrow, title, sub, right }: { eyebrow: string; title: ReactNode; sub?: ReactNode; right?: ReactNode }) {
+export function PageHeader({ eyebrow, title, sub, right }: { eyebrow: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-6 flex items-end gap-6">
       <div>

@@ -27,7 +27,7 @@ describe.skipIf(!url)("saving links by hand", () => {
   afterAll(async () => db?.$disconnect());
 
   beforeEach(async () => {
-    await db.$executeRawUnsafe(`TRUNCATE TABLE signal, source_link, data_source, activity, application, business_area RESTART IDENTITY CASCADE`);
+    await db.$executeRawUnsafe(`TRUNCATE TABLE signal, source_link, data_source, activity, change, change_set, application, business_area RESTART IDENTITY CASCADE`);
     const area = await db.businessArea.create({ data: { name: "Finance", code: "FIN" } });
     appId = (await db.application.create({ data: { code: "BHB", name: "Billing Hub", businessAreaId: area.id } })).id;
     // No GitHub org configured, as on a fresh install.
@@ -38,12 +38,16 @@ describe.skipIf(!url)("saving links by hand", () => {
     expect(await save({ repository: "https://github.com/acme/billing-hub.git" })).toEqual({ changes: ["Repository: acme/billing-hub"] });
     expect(await linked()).toEqual([["repository", "acme/billing-hub", "linked", true]]);
     expect((await db.activity.findFirstOrThrow({ where: { applicationId: appId } })).summary).toBe("Links updated · Repository: acme/billing-hub");
+    const set = await db.changeSet.findFirstOrThrow({ include: { changes: true } });
+    expect([set.source, set.actor, set.status]).toEqual(["screen", "Screen edit", "applied"]);
+    expect(set.changes.map((c) => [c.field, c.oldValue, c.newValue])).toEqual([["link.repository", null, "acme/billing-hub"]]);
   });
 
   it("changes nothing when the form is saved as shown", async () => {
     await save({ repository: "acme/billing-hub", pipeline: "finance/billing-hub" });
     expect(await save({})).toEqual({ changes: [] });
     expect(await db.activity.count()).toBe(1);
+    expect(await db.changeSet.count()).toBe(1);
   });
 
   it("never blocks other links on an imported repository the form can't parse", async () => {

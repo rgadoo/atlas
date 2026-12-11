@@ -8,6 +8,7 @@ import { connection } from "next/server";
 import { prisma } from "@/lib/db";
 import { M } from "@/lib/metrics";
 import { loadPortfolio } from "@/lib/portfolio";
+import { readVocab, type Vocab } from "@/lib/vocab";
 
 /** Integrations whose app ends (if any) are not archived: archived apps have no page to link to. */
 export const LIVE_FLOW = {
@@ -32,6 +33,13 @@ export const getToday = cache(async () => {
 });
 
 export const getPortfolio = cache(async () => loadPortfolio(prisma, await getToday()));
+
+/** The site's words (Admin → Vocabulary), read once per request. */
+export const getVocab = cache(async (): Promise<Vocab> => {
+  await connection();
+  const row = await prisma.setting.findUnique({ where: { key: "vocabulary" } });
+  return readVocab(row?.value);
+});
 
 export const getShell = cache(async () => {
   await connection();

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getAppDetail, getToday } from "@/lib/data";
+import { isAdmin } from "@/lib/admin";
+import { getAppDetail, getToday, getVocab } from "@/lib/data";
 import { appHref } from "@/lib/format";
 import { appSupport, SUPPORT_BAND } from "@/lib/coverage";
 import { AppTabs, type AppTab } from "@/components/app-tabs";
@@ -9,7 +10,7 @@ import { ScoreRing } from "@/components/ui";
 /** One header and one row of tabs for every view of an app; only the content below the tabs changes. */
 export default async function AppLayout({ children, params }: LayoutProps<"/applications/[code]">) {
   const { code } = await params;
-  const [detail, today] = await Promise.all([getAppDetail(code), getToday()]);
+  const [detail, today, v, admin] = await Promise.all([getAppDetail(code), getToday(), getVocab(), isAdmin()]);
   if (!detail) notFound();
   const { app, integrations, notes, links, signals, pulseAlert } = detail;
 
@@ -22,9 +23,9 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
 
   const tabs: AppTab[] = [
     { sub: "", label: "Overview" },
-    { sub: "/technology", label: "Technology", dot: sup.band === "ended" },
-    { sub: "/people", label: "People", count: named },
-    { sub: "/integrations", label: "Integrations", count: integrations.length },
+    { sub: "/technology", label: v.technology, dot: sup.band === "ended" },
+    { sub: "/people", label: v.people, count: named },
+    { sub: "/integrations", label: v.integrations, count: integrations.length },
     { sub: "/notes", label: "Notes & history", count: notes.length },
     ...(hasHealth ? [{ sub: "/pulse", label: "Health", dot: pulseAlert }] : []),
   ];
@@ -32,7 +33,7 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
   return (
     <div>
       <div className="mb-4 text-[13.5px] text-mute">
-        <Link href="/applications" className="hover:text-ink">Applications</Link> /{" "}
+        <Link href="/applications" className="hover:text-ink">{v.applications}</Link> /{" "}
         <Link href={`/applications?area=${encodeURIComponent(app.area.code)}`} className="hover:text-ink">{app.area.name}</Link> / <span className="text-ink">{app.name}</span>
       </div>
 
@@ -48,6 +49,11 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
           </div>
         </div>
         <div className="flex flex-none items-center gap-4">
+          {admin && (
+            <Link href={`/admin/applications/${app.id}`} className="btn whitespace-nowrap">
+              Edit
+            </Link>
+          )}
           {app.rating.score !== null ? (
             <Link href={appHref(app.code, "/pulse")} className="flex items-center gap-3" title="Health score: see what it is made of">
               <ScoreRing score={app.rating.score} band={app.rating.band} size={56} />

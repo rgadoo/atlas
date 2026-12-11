@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SUPPORT_BAND, type AppRow } from "@/lib/rows";
+import { DEFAULT_VOCAB, roleLabel, type Vocab } from "@/lib/vocab";
 
 const BAND_COLOR = { good: "var(--color-good)", watch: "var(--color-watch)", critical: "var(--color-critical)", not_assessed: "var(--color-na)" } as const;
 
@@ -26,18 +27,18 @@ export function tableColumns(rows: AppRow[]): TableColumns {
  * The list view of apps, used by Pulse, Explore and Applications.
  * Pages showing one table per group pass `cols` worked out from all rows, so the tables line up.
  */
-export function AppTable({ rows, showArea = true, cols }: { rows: AppRow[]; showArea?: boolean; cols?: TableColumns }) {
+export function AppTable({ rows, showArea = true, cols, vocab = DEFAULT_VOCAB }: { rows: AppRow[]; showArea?: boolean; cols?: TableColumns; vocab?: Vocab }) {
   const { score, devs, repo, owner, manager } = cols ?? tableColumns(rows);
   return (
     <div className="overflow-x-auto rounded-[14px] border border-line bg-panel">
       <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13.5px]">
         <thead>
           <tr className="text-left text-[11px] tracking-[0.06em] text-faint uppercase">
-            <th scope="col" className="border-b border-line bg-panel-2 px-4 py-2.5 font-medium">App</th>
-            {showArea && <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">Area</th>}
+            <th scope="col" className="border-b border-line bg-panel-2 px-4 py-2.5 font-medium">{vocab.application}</th>
+            {showArea && <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">{vocab.businessArea}</th>}
             <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">Tier</th>
-            {manager && <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">Dev manager</th>}
-            {owner && <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">Business owner</th>}
+            {manager && <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">{roleLabel(vocab, "dev_manager")}</th>}
+            {owner && <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">{roleLabel(vocab, "business_owner")}</th>}
             <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">Stack</th>
             <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 font-medium">Support</th>
             {devs && <th scope="col" className="border-b border-line bg-panel-2 px-3 py-2.5 text-right font-medium">Devs</th>}

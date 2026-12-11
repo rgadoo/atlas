@@ -158,6 +158,7 @@ model Application {
   sourceLinks      SourceLink[]
   signals          Signal[]
   activities       Activity[]
+  changes          Change[]
 
   @@index([businessAreaId])
   @@map("application")
@@ -483,28 +484,81 @@ model Activity {
   @@map("activity")
 }
 
-enum ImportStatus {
+enum ChangeSetStatus {
   draft
   applied
   discarded
+  undone
 
-  @@map("import_status")
+  @@map("change_set_status")
 }
 
-model ImportRun {
-  id        String       @id @default(uuid()) @db.Uuid
-  fileName  String       @map("file_name")
-  status    ImportStatus @default(draft)
-  /// Sheet chosen, header row and the Atlas field for each column; reused by the next upload.
-  columnMap Json         @default("{}") @map("column_map")
-  /// Every sheet in the file, each cell exactly as written.
-  rows      Json         @default("[]")
-  /// Answers given during review: which person a lookalike name is, what an unknown technology is.
-  decisions Json         @default("{}")
-  counts    Json         @default("{}")
-  appliedAt DateTime?    @map("applied_at") @db.Timestamptz
-  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+/// Where a change set came from.
+enum ChangeSource {
+  /// A spreadsheet upload (the Import page)
+  import
+  /// A form or button on screen
+  screen
+  /// A live connector such as GitHub
+  connector
+  /// Atlas itself (reference data, sample)
+  atlas
 
-  @@map("import_run")
+  @@map("change_source")
+}
+
+/**
+ * Every write to an app's facts: a spreadsheet import (with its file, column matches and answers),
+ * a form saved on screen, or later a connector run. Its field changes are in `change`.
+ */
+model ChangeSet {
+  id        String          @id @default(uuid()) @db.Uuid
+  source    ChangeSource    @default(import)
+  /// Who or what made it, as shown in history: "Spreadsheet: inventory.xlsx", "Screen edit".
+  actor     String          @default("")
+  /// The uploaded file's name; null for screen edits.
+  fileName  String?         @map("file_name")
+  status    ChangeSetStatus @default(draft)
+  /// Imports only: sheet chosen, header row and the Atlas field for each column; reused by the next upload.
+  columnMap Json            @default("{}") @map("column_map")
+  /// Imports only: every sheet in the file, each cell exactly as written.
+  rows      Json            @default("[]")
+  /// Imports only: answers given during review (which person a lookalike name is, what an unknown technology is).
+  decisions Json            @default("{}")
+  counts    Json            @default("{}")
+  appliedAt DateTime?       @map("applied_at") @db.Timestamptz
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  changes   Change[]
+
+  @@index([source, createdAt(sort: Desc)])
+  @@map("change_set")
+}
+
+/// One changed field on one app: what it was, what it became, and which change set did it.
+model Change {
+  id            String      @id @default(uuid()) @db.Uuid
+  changeSetId   String      @map("change_set_id") @db.Uuid
+  changeSet     ChangeSet   @relation(fields: [changeSetId], references: [id], onDelete: Cascade)
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  /// A field key from src/lib/changes.ts, such as "tier", "role.developer" or "link.repository". Never renamed.
+  field         String
+  /// null when the field was empty.
+  oldValue      Json?       @map("old_value")
+  newValue      Json?       @map("new_value")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([applicationId, createdAt(sort: Desc)])
+  @@index([changeSetId])
+  @@map("change")
+}
+
+/// Site-wide settings changed from the Admin page, one row per setting (e.g. "vocabulary").
+model Setting {
+  key       String   @id
+  value     Json     @default("{}")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("setting")
 }

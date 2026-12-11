@@ -1,17 +1,18 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { getShell, getToday } from "@/lib/data";
+import { getShell, getToday, getVocab } from "@/lib/data";
 import { ago } from "@/lib/format";
 import { NavItems, NavLinks } from "./nav-links";
 import { SearchBox } from "./search-box";
 import { ThemeToggle } from "./theme-toggle";
+import { DEFAULT_VOCAB, navLabels } from "@/lib/vocab";
 
 async function SideData() {
-  const s = await getShell();
+  const [s, v] = await Promise.all([getShell(), getVocab()]);
   return (
     <>
-      <NavLinks counts={{ apps: s.apps, openPositions: s.openPositions, liveSources: s.liveSources }} />
-      <div className="lbl mt-7 mb-2 px-2.5">Business areas</div>
+      <NavLinks counts={{ apps: s.apps, openPositions: s.openPositions, liveSources: s.liveSources }} labels={navLabels(v)} />
+      <div className="lbl mt-7 mb-2 px-2.5">{v.businessAreas}</div>
       <div className="flex flex-col gap-0.5">
         {s.areas.map((a) => (
           <Link key={a.code} href={`/applications?area=${encodeURIComponent(a.code)}`} className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] text-mute hover:bg-raise hover:text-ink">
@@ -21,6 +22,16 @@ async function SideData() {
           </Link>
         ))}
       </div>
+    </>
+  );
+}
+
+async function Brand() {
+  const v = await getVocab();
+  return (
+    <>
+      <span className="block truncate text-[15px] leading-tight font-semibold">{v.siteName}</span>
+      <span className="block truncate text-[11.5px] text-mute">{v.tagline}</span>
     </>
   );
 }
@@ -48,12 +59,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <span className="flex size-7 items-center justify-center rounded-lg bg-accent">
             <span className="size-3 rounded-full border-[2.5px] border-bg" />
           </span>
-          <span>
-            <span className="block text-[15px] leading-tight font-semibold">Atlas</span>
-            <span className="block text-[11.5px] text-mute">App portfolio</span>
+          <span className="min-w-0">
+            <Suspense fallback={<span className="block h-[34px]" />}>
+              <Brand />
+            </Suspense>
           </span>
         </Link>
-        <Suspense fallback={<NavItems counts={{ apps: null, openPositions: null, liveSources: null }} path="" />}>
+        <Suspense fallback={<NavItems counts={{ apps: null, openPositions: null, liveSources: null }} labels={navLabels(DEFAULT_VOCAB)} path="" />}>
           <SideData />
         </Suspense>
         <Suspense fallback={null}>

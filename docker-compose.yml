@@ -37,6 +37,9 @@ services:
       ATLAS_TIMEZONE: ${ATLAS_TIMEZONE:-UTC}
       # Other names Atlas may be reached by, comma-separated (it answers only on localhost otherwise).
       ATLAS_ALLOWED_HOSTS: ${ATLAS_ALLOWED_HOSTS:-}
+      # Unlocks the admin area (forms, import). Set it in .env; unset = admin area off.
+      ATLAS_ADMIN_KEY: ${ATLAS_ADMIN_KEY:-}
+      ATLAS_TRUST_PROXY: ${ATLAS_TRUST_PROXY:-}
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
@@ -71,6 +74,9 @@ services:
       ATLAS_TIMEZONE: ${ATLAS_TIMEZONE:-UTC}
       # Other names Atlas may be reached by, comma-separated (it answers only on localhost otherwise).
       ATLAS_ALLOWED_HOSTS: ${ATLAS_ALLOWED_HOSTS:-}
+      # Unlocks the admin area (forms, import). Set it in .env; unset = admin area off.
+      ATLAS_ADMIN_KEY: ${ATLAS_ADMIN_KEY:-}
+      ATLAS_TRUST_PROXY: ${ATLAS_TRUST_PROXY:-}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
       - "127.0.0.1:3001:3000"

@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { getPortfolio, getToday } from "@/lib/data";
+import { getPortfolio, getToday, getVocab } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { lastSupportDay, supportStatus } from "@/lib/scoring";
-import { monthYear, daysBetween, plural } from "@/lib/format";
+import { monthYear, daysBetween, plainParams, plural } from "@/lib/format";
+import { FilterBar } from "@/components/filter-bar";
 import { Runway } from "@/components/runway";
 import { PageHeader } from "@/components/ui";
+import { AdminEditLink } from "@/components/admin-edit";
 
 /** Every category belongs to exactly one group, so every dated technology gets a row. */
 const GROUPS = [
@@ -14,9 +16,26 @@ const GROUPS = [
   { label: "Servers & hosting", cats: ["os", "hosting"] },
 ];
 
-export default async function TechnologyPage() {
-  const [apps, today] = await Promise.all([getPortfolio(), getToday()]);
+/** Support filter: each choice covers one or more support statuses. */
+const SUPPORT = [
+  { value: "ended", label: "Out of support", statuses: ["ended"] },
+  { value: "cliff", label: "Ending within 12 months", statuses: ["cliff"] },
+  { value: "supported", label: "Supported", statuses: ["full", "security_only"] },
+  { value: "undated", label: "No end date", statuses: ["note", "unknown"] },
+] as const;
+
+export default async function TechnologyPage({ searchParams }: PageProps<"/technology">) {
+  const sp = plainParams(await searchParams);
+  const [allApps, today, v] = await Promise.all([getPortfolio(), getToday(), getVocab()]);
   const techs = await prisma.technology.findMany({ orderBy: [{ family: "asc" }, { name: "asc" }] });
+
+  // Filters: which apps count (area), which groups and support states show.
+  const fArea = sp.area?.toUpperCase() ?? "";
+  const apps = allApps.filter((a) => !fArea || a.area.code.toUpperCase() === fArea);
+  const fGroup = GROUPS.some((g) => g.label === sp.group) ? sp.group! : "";
+  const fSupport = SUPPORT.find((s) => s.value === sp.support) ?? null;
+  const keep = (t: (typeof techs)[number]) => (!fGroup || GROUPS.find((g) => g.label === fGroup)!.cats.includes(t.category)) && (!fSupport || (fSupport.statuses as readonly string[]).includes(supportStatus(t, today)));
+  const appsHref = (name: string) => `/applications?tech=${encodeURIComponent(name)}${fArea ? `&area=${encodeURIComponent(fArea)}` : ""}`;
 
   const usage = new Map<string, Set<string>>();
   const targets = new Set<string>();
@@ -28,18 +47,29 @@ export default async function TechnologyPage() {
         usage.get(s.id)!.add(a.code);
       }
     }
-  const used = techs.filter((t) => usage.has(t.id) || targets.has(t.id));
+  const inUse = techs.filter((t) => usage.has(t.id) || targets.has(t.id));
+  const used = inUse.filter(keep);
+  const areaOptions = [...new Map(allApps.map((a) => [a.area.code, a.area])).values()].sort((x, y) => x.name.localeCompare(y.name)).map((ar) => ({ value: ar.code, label: ar.name }));
 
-  const endedTech = used.filter((t) => usage.has(t.id) && supportStatus(t, today) === "ended");
+  const endedTech = inUse.filter((t) => usage.has(t.id) && supportStatus(t, today) === "ended");
   const endedApps = new Set(endedTech.flatMap((t) => [...usage.get(t.id)!]));
-  const cliffTech = used.filter((t) => usage.has(t.id) && supportStatus(t, today) === "cliff");
+  const cliffTech = inUse.filter((t) => usage.has(t.id) && supportStatus(t, today) === "cliff");
   const cliffApps = new Set(cliffTech.flatMap((t) => [...usage.get(t.id)!]));
-  const common = used.filter((t) => t.category !== "hosting" && usage.has(t.id)).sort((a, b) => usage.get(b.id)!.size - usage.get(a.id)!.size)[0];
+  const common = inUse.filter((t) => t.category !== "hosting" && usage.has(t.id)).sort((a, b) => usage.get(b.id)!.size - usage.get(a.id)!.size)[0];
   const undated = used.filter((t) => !lastSupportDay(t));
 
   return (
     <div>
-      <PageHeader eyebrow="Technology" title="Support runway" sub="Every technology in the portfolio against its vendor support dates. Click a count to see the apps." />
+      <PageHeader eyebrow={v.technology} title="Support runway" sub="Every technology in the portfolio against its vendor support dates. Click a count to see the apps." right={<AdminEditLink href="/admin/technology" />} />
+      <FilterBar
+        params={sp}
+        filters={[
+          { key: "area", label: v.businessArea, options: areaOptions, value: areaOptions.find((o) => o.value.toUpperCase() === fArea)?.value ?? sp.area ?? "" },
+          { key: "group", label: "Kind", options: GROUPS.map((g) => ({ value: g.label, label: g.label, count: inUse.filter((t) => g.cats.includes(t.category)).length })), value: fGroup },
+          { key: "support", label: "Support", options: SUPPORT.map((s) => ({ value: s.value, label: s.label, count: inUse.filter((t) => (s.statuses as readonly string[]).includes(supportStatus(t, today))).length })), value: fSupport?.value ?? "" },
+        ]}
+        shown={`${plural(used.length, "technology", "technologies")} of ${inUse.length}`}
+      />
 
       <div className="mb-5 grid grid-cols-3 gap-4">
         <div className="panel bg-gradient-to-br from-risk-soft to-panel p-5">
@@ -63,6 +93,7 @@ export default async function TechnologyPage() {
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-bar-end" />Already ended</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm border border-dashed border-accent" />Upgrade target</span>
         </div>
+        {(fArea || fGroup || fSupport) && !used.some((t) => lastSupportDay(t)) && <p className="mt-4 text-[13.5px] text-mute">No dated technology matches these filters.</p>}
         {GROUPS.map((g) => {
           const rows = used.filter((t) => g.cats.includes(t.category) && lastSupportDay(t));
           if (!rows.length) return null;
@@ -87,7 +118,7 @@ export default async function TechnologyPage() {
                     name: isTarget ? `${t.name} · target` : t.name,
                     sub: isTarget ? "recommended upgrade" : undefined,
                     right: (
-                      <Link href={`/applications?tech=${encodeURIComponent(t.name)}`} className="hover:underline">
+                      <Link href={appsHref(t.name)} className="hover:underline">
                         {n ? `${plural(n, "app")} · ` : ""}
                         {st === "ended" ? `Ended ${monthYear(last!)}` : st === "cliff" ? (daysBetween(today, last!) === 0 ? "Ends today" : `${plural(daysBetween(today, last!), "day")} left`) : st === "note" ? t.supportNote : st === "unknown" ? "Confirm vendor support" : isTarget ? `to ${monthYear(last!)}` : t.supportEnd && t.supportEnd < today ? `Extended to ${last!.getUTCFullYear()}` : `to ${monthYear(last!)}`}
                       </Link>
@@ -105,7 +136,7 @@ export default async function TechnologyPage() {
         {undated.length === 0 && <p className="text-[13.5px] text-mute">Every technology in use has vendor dates.</p>}
         <div className="flex flex-wrap gap-2">
           {undated.map((t) => (
-            <Link key={t.id} href={`/applications?tech=${encodeURIComponent(t.name)}`} className="chip hover:border-faint">
+            <Link key={t.id} href={appsHref(t.name)} className="chip hover:border-faint">
               {t.name} · {usage.has(t.id) ? plural(usage.get(t.id)!.size, "app") : "upgrade target"} <span className="text-faint">· {t.supportNote ?? "confirm vendor support"}</span>
             </Link>
           ))}

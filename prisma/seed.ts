@@ -218,7 +218,7 @@ const FLOWS: { from: End; to: End; method: "rest_api" | "file" | "sftp" | "datab
 
 async function wipe() {
   await db.$executeRawUnsafe(`TRUNCATE TABLE
-    signal, source_link, data_source, activity, import_run, note, assessment,
+    signal, source_link, data_source, activity, change, change_set, note, assessment,
     integration, external_system, application_technology, technology,
     assignment, position, application, person, team, business_area
     RESTART IDENTITY CASCADE`);
@@ -247,7 +247,7 @@ async function databaseState(): Promise<"empty" | "sample" | "partial-sample" | 
     db.externalSystem.count(),
     db.dataSource.count(),
     db.position.count(),
-    db.importRun.count(),
+    db.changeSet.count({ where: { source: "import" } }),
   ]);
   if (counts.every((n) => n === 0)) return "empty";
   const foreign = await Promise.all([
@@ -257,7 +257,7 @@ async function databaseState(): Promise<"empty" | "sample" | "partial-sample" | 
     db.team.count({ where: { name: { notIn: sampleTeams } } }),
     db.technology.count({ where: { name: { notIn: sampleTech } } }),
     db.externalSystem.count({ where: { name: { notIn: sampleExternal } } }),
-    db.importRun.count(),
+    db.changeSet.count({ where: { source: "import" } }),
   ]);
   if (foreign.some((n) => n > 0)) return "real";
   const manual = await db.dataSource.findUnique({ where: { kind: "manual" } });

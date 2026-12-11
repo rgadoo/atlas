@@ -37,6 +37,16 @@ export const ACTIVITY_COLOR = {
 /** A search param as one string: the first value if it was repeated, undefined if absent. */
 export const firstParam = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+/** A page's search params as plain strings (first value of each), e.g. for FilterBar's `params`. */
+export function plainParams(sp: Record<string, string | string[] | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(sp)) {
+    const s = Array.isArray(v) ? v[0] : v;
+    if (s) out[k] = s;
+  }
+  return out;
+}
+
 /** "1 app", "3 apps"; pass the plural for irregular words. */
 export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 

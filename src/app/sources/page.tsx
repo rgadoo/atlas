@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { prisma } from "@/lib/db";
+import { isAdmin } from "@/lib/admin";
 import { getToday } from "@/lib/data";
 import { ago, appHref, plural } from "@/lib/format";
 import { PageHeader } from "@/components/ui";
@@ -52,11 +53,12 @@ const LINK_KIND: Record<string, string> = { repository: "repository", pipeline: 
 
 export default async function SourcesPage() {
   await connection();
-  const [sources, counts, suggested, today] = await Promise.all([
+  const [sources, counts, suggested, today, admin] = await Promise.all([
     prisma.dataSource.findMany(),
     prisma.sourceLink.groupBy({ by: ["dataSourceId", "status"], _count: true }),
     prisma.sourceLink.findMany({ where: { status: "suggested", application: { archivedAt: null } }, include: { application: true, dataSource: true }, orderBy: { createdAt: "asc" } }),
     getToday(),
+    isAdmin(),
   ]);
   const byKind = new Map(sources.map((s) => [s.kind as string, s]));
   const count = (id: string, status: string) => counts.find((c) => c.dataSourceId === id && c.status === status)?._count ?? 0;
@@ -118,6 +120,11 @@ export default async function SourcesPage() {
           </div>
           <p className="mb-4 text-[13px] text-mute">Matched by name. Confirm the right ones so their signals count toward the score.</p>
           {suggested.length === 0 && <p className="text-[13.5px] text-mute">All caught up.</p>}
+          {suggested.length > 0 && !admin && (
+            <Link href="/admin?next=%2Fsources" className="mb-3 block text-[13px] text-faint hover:text-ink">
+              Unlock admin to confirm or reject these →
+            </Link>
+          )}
           <div className="flex flex-col gap-2.5">
             {suggested.map((l) => (
               <div key={l.id} className="rounded-[10px] bg-well p-3">
@@ -126,11 +133,13 @@ export default async function SourcesPage() {
                   <span className="text-mute"> · {LINK_KIND[l.linkKind]}</span>
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[12px] text-ink-2">{l.dataSource.name} · {l.externalRef}</div>
-                <form action={setLinkStatus} className="mt-2.5 flex gap-2">
-                  <input type="hidden" name="id" value={l.id} />
-                  <button name="status" value="linked" className="btn btn-pri cursor-pointer px-3 py-1 text-[12.5px]">Confirm</button>
-                  <button name="status" value="rejected" className="btn cursor-pointer px-3 py-1 text-[12.5px]">Not this app</button>
-                </form>
+                {admin && (
+                  <form action={setLinkStatus} className="mt-2.5 flex gap-2">
+                    <input type="hidden" name="id" value={l.id} />
+                    <button name="status" value="linked" className="btn btn-pri cursor-pointer px-3 py-1 text-[12.5px]">Confirm</button>
+                    <button name="status" value="rejected" className="btn cursor-pointer px-3 py-1 text-[12.5px]">Not this app</button>
+                  </form>
+                )}
               </div>
             ))}
           </div>

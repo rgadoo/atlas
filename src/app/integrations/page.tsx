@@ -1,20 +1,26 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { prisma } from "@/lib/db";
-import { LIVE_FLOW } from "@/lib/data";
-import { appHref, firstParam } from "@/lib/format";
+import { getVocab, LIVE_FLOW } from "@/lib/data";
+import { appHref, plainParams, plural } from "@/lib/format";
+import { FilterBar } from "@/components/filter-bar";
 import { PageHeader } from "@/components/ui";
+import { AdminEditLink } from "@/components/admin-edit";
 
 const METHOD: Record<string, string> = { rest_api: "REST API", file: "File", sftp: "SFTP", database_link: "DB link", message_queue: "Queue", other: "Other" };
 const METHOD_COLOR: Record<string, string> = { rest_api: "var(--color-good)", file: "var(--color-watch)", sftp: "var(--color-accent-ink)", database_link: "var(--color-critical)", message_queue: "#b392ff", other: "#8a93a3" };
 
 export default async function IntegrationsPage({ searchParams }: PageProps<"/integrations">) {
   await connection();
-  const sp = await searchParams;
-  const focus = firstParam(sp.focus)?.toUpperCase() ?? null;
+  const v = await getVocab();
+  const sp = plainParams(await searchParams);
+  const focus = sp.focus?.toUpperCase() ?? null;
+  const fArea = sp.area?.toUpperCase() ?? "";
+  const fMethod = sp.method && Object.hasOwn(METHOD, sp.method) ? sp.method : "";
+  const fOwner = sp.owner ?? "";
   const flows = await prisma.integration.findMany({
     where: LIVE_FLOW,
-    include: { fromApplication: true, toApplication: true, fromExternal: true, toExternal: true, ownerTeam: true },
+    include: { fromApplication: { include: { businessArea: true } }, toApplication: { include: { businessArea: true } }, fromExternal: true, toExternal: true, ownerTeam: true },
     orderBy: { createdAt: "asc" },
   });
   const node = (app: { code: string; name: string } | null, ext: { name: string } | null) =>
@@ -27,18 +33,46 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
   const W = 900;
   const ly = (k: string) => 20 + lefts.findIndex((n) => n.key === k) * rowH + (H - 20 - lefts.length * rowH) / 2;
   const ry = (k: string) => 20 + rights.findIndex((n) => n.key === k) * rowH + (H - 20 - rights.length * rowH) / 2;
-  const hit = (r: (typeof rows)[number]) => !focus || r.from.code?.toUpperCase() === focus || r.to.code?.toUpperCase() === focus;
+  // A flow shows (and stays bright on the map) when it matches every filter.
+  const hit = (r: (typeof rows)[number]) =>
+    (!focus || r.from.code?.toUpperCase() === focus || r.to.code?.toUpperCase() === focus) &&
+    (!fArea || [r.f.fromApplication, r.f.toApplication].some((a) => a?.businessArea.code.toUpperCase() === fArea)) &&
+    (!fMethod || r.f.method === fMethod) &&
+    (!fOwner || (fOwner === "-" ? !r.f.ownerTeam : r.f.ownerTeam?.name === fOwner));
+  const filtering = !!(focus || fArea || fMethod || fOwner);
+  const appOptions = [...new Map(rows.flatMap((r) => [r.from, r.to]).filter((n) => n.code).map((n) => [n.code!, n])).values()]
+    .sort((x, y) => x.label.localeCompare(y.label))
+    .map((n) => ({ value: n.code!, label: `${n.label} (${n.code})`, count: rows.filter((r) => r.from.code === n.code || r.to.code === n.code).length }));
+  const areaOptions = [...new Map(flows.flatMap((f) => [f.fromApplication?.businessArea, f.toApplication?.businessArea]).filter((a) => !!a).map((a) => [a!.code, a!])).values()]
+    .sort((x, y) => x.name.localeCompare(y.name))
+    .map((a) => ({ value: a.code, label: a.name }));
+  const ownerOptions = [
+    ...[...new Set(flows.map((f) => f.ownerTeam?.name).filter((t): t is string => !!t))].sort().map((t) => ({ value: t, label: t })),
+    ...(flows.some((f) => !f.ownerTeam) ? [{ value: "-", label: "Unowned" }] : []),
+  ];
   const externals = new Set(rows.flatMap((r) => [r.from, r.to]).filter((n) => n.external).map((n) => n.key)).size;
   const methods = [...new Set(flows.map((f) => f.method))];
 
   return (
     <div>
       <PageHeader
-        eyebrow="Integrations"
+        eyebrow={v.integrations}
         title="How data moves"
         sub={flows.length ? `${flows.length} flows between apps and ${externals} outside systems. Senders on the left, receivers on the right.` : "Which apps send data to which, and how."}
-        right={focus ? <Link href="/integrations" className="chip chip-accent">Focus: {focus} ×</Link> : undefined}
+        right={<AdminEditLink href="/admin/integrations" />}
       />
+      {flows.length > 0 && (
+        <FilterBar
+          params={sp}
+          filters={[
+            { key: "focus", label: v.application, options: appOptions, value: appOptions.find((o) => o.value.toUpperCase() === focus)?.value ?? sp.focus ?? "" },
+            { key: "area", label: v.businessArea, options: areaOptions, value: areaOptions.find((o) => o.value.toUpperCase() === fArea)?.value ?? sp.area ?? "" },
+            { key: "method", label: "Method", options: Object.entries(METHOD).filter(([m]) => methods.includes(m as never)).map(([value, label]) => ({ value, label, count: flows.filter((f) => f.method === value).length })), value: fMethod },
+            { key: "owner", label: "Owner", options: ownerOptions, value: fOwner },
+          ]}
+          shown={`${plural(rows.filter(hit).length, "flow")} of ${rows.length}`}
+        />
+      )}
       {flows.length === 0 ? (
         <section className="rounded-[14px] border border-dashed border-line-2 px-6 py-12 text-center">
           <h2 className="text-[17px] font-semibold">No integrations recorded yet</h2>
@@ -66,7 +100,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                 );
               })}
               {[...lefts.map((n) => ({ n, x: 0, y: ly(n.key), side: "l" })), ...rights.map((n) => ({ n, x: 650, y: ry(n.key), side: "r" }))].map(({ n, x, y, side }) => {
-                const dim = focus && !rows.some((r) => hit(r) && (side === "l" ? r.from.key === n.key : r.to.key === n.key));
+                const dim = filtering && !rows.some((r) => hit(r) && (side === "l" ? r.from.key === n.key : r.to.key === n.key));
                 const body = (
                   <g opacity={dim ? 0.3 : 1}>
                     <rect x={x} y={y - 13} width={250} height={26} rx={8} fill={n.external ? "var(--color-bg)" : "var(--color-raise)"} stroke={n.external ? "var(--color-na)" : "var(--color-line-2)"} strokeDasharray={n.external ? "4 3" : undefined} />
@@ -74,12 +108,13 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                     <text x={x + (n.code ? 50 : 10)} y={y + 4} fontSize="12.5" fill="var(--color-ink)">{n.label.length > 26 ? `${n.label.slice(0, 25)}…` : n.label}</text>
                   </g>
                 );
-                return n.code ? <Link key={`${side}${n.key}`} href={`/integrations?focus=${encodeURIComponent(n.code)}`} aria-label={`Show flows for ${n.label}`}>{body}</Link> : <g key={`${side}${n.key}`}>{body}</g>;
+                return n.code ? <Link key={`${side}${n.key}`} href={`/integrations?${new URLSearchParams({ ...sp, focus: n.code })}`} aria-label={`Show flows for ${n.label}`}>{body}</Link> : <g key={`${side}${n.key}`}>{body}</g>;
               })}
             </svg>
           </section>
           <section className="panel p-5">
-            <h2 className="mb-3 text-[17px] font-semibold">All flows</h2>
+            <h2 className="mb-3 text-[17px] font-semibold">{filtering ? "Matching flows" : "All flows"}</h2>
+            {!rows.some(hit) && <p className="text-[13.5px] text-mute">No flows match these filters.</p>}
             <table className="w-full text-left text-[13.5px]">
               <thead className="lbl">
                 <tr className="border-b border-line">

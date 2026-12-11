@@ -20,7 +20,7 @@ export function assertEdgeDatabase(url: string) {
 /** Wipes the scratch database and loads the edge cases. Also used by src/lib/portfolio.db.test.ts. */
 export async function loadEdgeFixture(db: Db) {
   await db.$executeRawUnsafe(
-    "TRUNCATE business_area, team, person, position, assignment, application, assessment, note, technology, application_technology, external_system, integration, data_source, source_link, signal, activity, import_run CASCADE",
+    "TRUNCATE business_area, team, person, position, assignment, application, assessment, note, technology, application_technology, external_system, integration, data_source, source_link, signal, activity, change, change_set CASCADE",
   );
 
   const area = await db.businessArea.create({ data: { code: "EDG", name: "Edge cases with a rather long business area name", color: "#888888" } });

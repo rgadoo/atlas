@@ -1,14 +1,15 @@
 import { notFound } from "next/navigation";
-import { getAppDetail } from "@/lib/data";
-import { plural, ROLE_LABEL } from "@/lib/format";
+import { getAppDetail, getVocab } from "@/lib/data";
+import { plural } from "@/lib/format";
 import { SETTINGS } from "@/lib/settings";
 import { Avatar, Panel } from "@/components/ui";
+import { roleLabel } from "@/lib/vocab";
 
 const KEY_ROLES = ["business_owner", "dev_manager", "principal_architect"] as const;
 
 export default async function AppPeoplePage({ params }: PageProps<"/applications/[code]/people">) {
   const { code } = await params;
-  const detail = await getAppDetail(code);
+  const [detail, v] = await Promise.all([getAppDetail(code), getVocab()]);
   if (!detail) notFound();
   const { app } = detail;
   const staff = app.people.filter((p) => ["developer", "dba", "analyst", "other"].includes(p.role));
@@ -22,7 +23,7 @@ export default async function AppPeoplePage({ params }: PageProps<"/applications
             const people = app.people.filter((p) => p.role === role && !p.open);
             return (
               <div key={role} className="flex items-start gap-4 border-b border-line py-3 last:border-0">
-                <span className="w-36 flex-none pt-1 text-[13.5px] text-faint">{ROLE_LABEL[role]}</span>
+                <span className="w-36 flex-none pt-1 text-[13.5px] text-faint">{roleLabel(v, role)}</span>
                 <div className="flex flex-1 flex-col gap-2">
                   {people.length === 0 ? (
                     <span className="pt-1 text-[13.5px] text-faint">Not recorded</span>
@@ -57,7 +58,7 @@ export default async function AppPeoplePage({ params }: PageProps<"/applications
                   <Avatar name={p.name} initials={p.initials} />
                   <span>{p.name}</span>
                   {p.isPrimary && <span className="text-[12.5px] text-accent-ink">lead</span>}
-                  {p.role !== "developer" && <span className="text-[12.5px] text-faint">{ROLE_LABEL[p.role]}</span>}
+                  {p.role !== "developer" && <span className="text-[12.5px] text-faint">{roleLabel(v, p.role)}</span>}
                   {loadFor(p.personId) !== null && (
                     <span className={`ml-auto text-[12.5px] ${loadFor(p.personId)! > SETTINGS.leadOverloadApps ? "text-critical" : "text-mute"}`}>on {plural(loadFor(p.personId)!, "app")}</span>
                   )}

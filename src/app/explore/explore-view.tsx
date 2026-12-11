@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AppTable, tableColumns } from "@/components/app-table";
 import { SUPPORT_BAND, byAttention, type AppRow } from "@/lib/rows";
+import type { Vocab } from "@/lib/vocab";
 
 export interface ExploreApp {
   row: AppRow;
@@ -65,7 +66,8 @@ const PIVOTS = [
 type Pivot = (typeof PIVOTS)[number]["key"];
 const groupOf = (a: ExploreApp, p: Pivot) => (p === "area" ? a.row.area.name : a[p]) || (p === "team" ? "No team" : "Not recorded");
 
-export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTeams }: { apps: ExploreApp[]; initialArea: string | null; initialQuery: string; scoreReady: boolean; hasTeams: boolean }) {
+export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTeams, vocab }: { apps: ExploreApp[]; initialArea: string | null; initialQuery: string; scoreReady: boolean; hasTeams: boolean; vocab: Vocab }) {
+  const pivotLabel = (key: Pivot, label: string) => (key === "area" ? vocab.businessArea : key === "runtime" ? vocab.technology : label);
   const [pivot, setPivot] = useState<Pivot>("area");
   const [mode, setMode] = useState<Mode>(scoreReady ? "score" : "support");
   const [list, setList] = useState(false);
@@ -109,7 +111,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
         <div className="flex rounded-[10px] border border-line bg-panel p-1" role="group" aria-label="Group by">
           {PIVOTS.filter((p) => p.key !== "team" || hasTeams).map((p) => (
             <button key={p.key} type="button" aria-pressed={pivot === p.key} onClick={() => setPivot(p.key)} className={seg(pivot === p.key)}>
-              {p.label}
+              {pivotLabel(p.key, p.label)}
             </button>
           ))}
         </div>
@@ -178,7 +180,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
                 {name}
                 <span className="text-[13px] font-normal text-faint">· {inGroup.length}</span>
               </h3>
-              <AppTable rows={inGroup.map((a) => a.row).sort(byAttention)} showArea={pivot !== "area"} cols={cols} />
+              <AppTable rows={inGroup.map((a) => a.row).sort(byAttention)} showArea={pivot !== "area"} cols={cols} vocab={vocab} />
             </section>
           ))}
         </div>

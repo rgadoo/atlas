@@ -4,11 +4,15 @@ import { GeistMono } from "geist/font/mono";
 import { Shell } from "@/components/shell";
 import { THEME_SCRIPT } from "@/components/theme-toggle";
 import "./globals.css";
+import { getVocab } from "@/lib/data";
 
-export const metadata: Metadata = {
-  title: "Atlas · App portfolio",
-  description: "A 360° view of the application portfolio: apps, people, technology and live signals.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const v = await getVocab();
+  return {
+    title: `${v.siteName} · ${v.tagline}`,
+    description: "A 360° view of the application portfolio: apps, people, technology and live signals.",
+  };
+}
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

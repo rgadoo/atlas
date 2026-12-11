@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { getToday } from "@/lib/data";
+import { getToday, getVocab } from "@/lib/data";
 import { ago, appHref, firstParam, fullDate, plural } from "@/lib/format";
 import { planForRun } from "@/lib/import/apply";
 import { calendarDay } from "@/lib/scoring";
@@ -39,11 +40,12 @@ const SHOW = [
 export default async function ImportRunPage({ params, searchParams }: PageProps<"/import/[id]">) {
   await connection();
   const { id } = await params;
+  await requireAdmin(`/import/${encodeURIComponent(id)}`);
   const sp = await searchParams;
   if (!z.uuid().safeParse(id).success) notFound();
-  const run = await prisma.importRun.findUnique({ where: { id } });
-  if (!run) notFound();
-  const today = await getToday();
+  const run = await prisma.changeSet.findUnique({ where: { id } });
+  if (!run || run.source !== "import") notFound();
+  const [today, v] = await Promise.all([getToday(), getVocab()]);
 
   if (run.status !== "draft") {
     const events = run.status === "applied" ? await prisma.activity.findMany({ where: { detail: { path: ["runId"], equals: run.id }, applicationId: { not: null } }, include: { application: true }, orderBy: { occurredAt: "asc" } }) : [];
@@ -303,9 +305,9 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
           <div className="mb-5 grid grid-cols-2 gap-5">
             <Panel title="Also added" sub="Created when you apply">
               <dl className="grid grid-cols-[140px_1fr] gap-y-2 text-[13.5px]">
-                <dt className="text-mute">Business areas</dt>
+                <dt className="text-mute">{v.businessAreas}</dt>
                 <dd>{plan.newAreas.join(", ") || <span className="text-faint">none</span>}</dd>
-                <dt className="text-mute">People</dt>
+                <dt className="text-mute">{v.people}</dt>
                 <dd>{plan.newPeople.map((p) => p.fullName).join(", ") || <span className="text-faint">none</span>}</dd>
                 <dt className="text-mute">Technologies</dt>
                 <dd>{plan.newTech.map((t) => t.name).join(", ") || <span className="text-faint">none</span>}</dd>

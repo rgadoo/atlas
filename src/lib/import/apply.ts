@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@/generated/prisma/client";
 import type { Db } from "@/lib/db";
+import { diffFields, readAppFields, saveChanges } from "@/lib/changes";
 import { calendarDay } from "@/lib/scoring";
 import { familyAndVersion, makeCode } from "./cells";
 import { readColumnMap, readDecisions, planImport, LINK_FIELDS, type Assignee, type Plan, type Snapshot } from "./plan";
@@ -65,16 +66,16 @@ export class ApplyError extends Error {}
 export async function applyRun(db: Db, runId: string, today = new Date()) {
   return db.$transaction(
     async (tx) => {
-      const run = await tx.importRun.findUnique({ where: { id: runId } });
-      if (!run || run.status !== "draft") throw new ApplyError("This import was already applied or discarded.");
-      const claim = await tx.importRun.updateMany({ where: { id: runId, status: "draft" }, data: { status: "applied", appliedAt: today } });
+      const run = await tx.changeSet.findUnique({ where: { id: runId } });
+      if (!run || run.source !== "import" || run.status !== "draft") throw new ApplyError("This import was already applied or discarded.");
+      const claim = await tx.changeSet.updateMany({ where: { id: runId, status: "draft" }, data: { status: "applied", appliedAt: today } });
       if (claim.count !== 1) throw new ApplyError("This import was already applied or discarded.");
 
       const { plan } = await planForRun(tx, run);
       if (plan.mappingIssues.length) throw new ApplyError(plan.mappingIssues[0]);
       if (plan.blocking) throw new ApplyError("Answer the questions about people first.");
-      const result = await writePlan(tx, plan, run.fileName, run.id, today);
-      await tx.importRun.update({ where: { id: runId }, data: { counts: { ...plan.counts, ...result } } });
+      const result = await writePlan(tx, plan, run.fileName ?? "spreadsheet", run.id, today);
+      await tx.changeSet.update({ where: { id: runId }, data: { counts: { ...plan.counts, ...result } } });
       return result;
     },
     { timeout: 120_000, maxWait: 10_000 },
@@ -84,6 +85,9 @@ export async function applyRun(db: Db, runId: string, today = new Date()) {
 async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, today: Date) {
   // Opening dates are calendar days in the team's time zone.
   const day = calendarDay(today);
+  // The change log: the apps this import updates, as they are before it writes anything.
+  const before = await readAppFields(tx, plan.rows.flatMap((r) => ((r.status === "update" || r.status === "new") && r.write?.appId ? [r.write.appId] : [])));
+  const touched: string[] = [];
 
   // Business areas
   const areas = await tx.businessArea.findMany();
@@ -158,6 +162,7 @@ async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, to
       : (await tx.application.create({ data: { ...fields, businessAreaId: areaId ?? (await ensureArea("Unassigned")) } })).id;
     if (w.appId) updated++;
     else added++;
+    touched.push(appId);
 
     for (const [role, list] of Object.entries(w.roles) as [Role, Assignee[]][]) await setRole(tx, appId, role, list, personId, day);
 
@@ -188,6 +193,8 @@ async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, to
       },
     });
   }
+
+  await saveChanges(tx, runId, diffFields(before, await readAppFields(tx, touched)));
 
   await tx.activity.create({
     data: {

@@ -1,22 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getAppDetail, getToday } from "@/lib/data";
+import { isAdmin } from "@/lib/admin";
+import { getAppDetail, getToday, getVocab } from "@/lib/data";
 import { ago, appHref, fullDate, monthYear, primaryLink, repoName } from "@/lib/format";
 import { shownLinks } from "@/lib/links";
 import { FACTOR_LABEL, lastSupportDay, supportStatus, type Factors } from "@/lib/scoring";
 import { Avatar, Panel, RepoLink } from "@/components/ui";
 import { LinksForm } from "./links-form";
+import { lower, roleLabel } from "@/lib/vocab";
 
 const FACTOR_COLOR = (v: number) => (v >= 70 ? "bg-good" : v >= 50 ? "bg-watch" : "bg-critical");
-const KEY_ROLES = [
-  { role: "business_owner", label: "Business owner" },
-  { role: "dev_manager", label: "Dev manager" },
-  { role: "principal_architect", label: "Principal architect" },
-];
+const KEY_ROLES = ["business_owner", "dev_manager", "principal_architect"];
 
 export default async function AppOverviewPage({ params }: PageProps<"/applications/[code]">) {
   const { code } = await params;
-  const [detail, today] = await Promise.all([getAppDetail(code), getToday()]);
+  const [detail, today, admin, v] = await Promise.all([getAppDetail(code), getToday(), isAdmin(), getVocab()]);
   if (!detail) notFound();
   const { app, links } = detail;
   const href = (sub: string) => appHref(app.code, sub);
@@ -32,14 +30,14 @@ export default async function AppOverviewPage({ params }: PageProps<"/applicatio
     if (st === "ended" && last) attention.push({ text: `${s.name} has been out of support since ${monthYear(last)}`, tone: "risk", href: href("/technology"), cta: target ? `Upgrade to ${target.name}` : "Details" });
     else if (st === "cliff" && last) attention.push({ text: `${s.name} loses support in ${monthYear(last)}`, tone: "warn", href: href("/technology"), cta: "Details" });
   }
-  if (app.openPositions) attention.push({ text: app.openPositions === 1 ? "1 open position" : `${app.openPositions} open positions`, tone: "warn", href: href("/people"), cta: "People" });
-  if (app.developers === 1) attention.push({ text: "Only one developer knows this app", tone: "warn", href: href("/people"), cta: "People" });
-  if (app.people.length && !app.hasArchitect) attention.push({ text: "No principal architect named", tone: "info", href: href("/people"), cta: "People" });
+  if (app.openPositions) attention.push({ text: app.openPositions === 1 ? "1 open position" : `${app.openPositions} open positions`, tone: "warn", href: href("/people"), cta: v.people });
+  if (app.developers === 1) attention.push({ text: "Only one developer knows this app", tone: "warn", href: href("/people"), cta: v.people });
+  if (app.people.length && !app.hasArchitect) attention.push({ text: "No principal architect named", tone: "info", href: href("/people"), cta: v.people });
   if (!current.length) attention.push({ text: "No technology recorded", tone: "info", href: "/import", cta: "Import" });
 
-  const keyPeople = KEY_ROLES.flatMap((r) => app.people.filter((p) => p.role === r.role && !p.open).map((p) => ({ ...p, label: r.label })));
+  const keyPeople = KEY_ROLES.flatMap((r) => app.people.filter((p) => p.role === r && !p.open).map((p) => ({ ...p, label: roleLabel(v, r) })));
   const lead = app.people.find((p) => p.role === "developer" && p.isPrimary && !p.open);
-  if (lead) keyPeople.push({ ...lead, label: "Lead developer" });
+  if (lead) keyPeople.push({ ...lead, label: `Lead ${lower(roleLabel(v, "developer"))}` });
 
   const repo = primaryLink(links, "repository");
   const pipeline = primaryLink(links, "pipeline");
@@ -49,7 +47,7 @@ export default async function AppOverviewPage({ params }: PageProps<"/applicatio
   const factors = (Object.entries(app.rating.factors) as [keyof Factors, number | null][]).filter(([, v]) => v !== null);
   const hosting = current.filter((s) => s.category === "hosting").map((s) => s.name);
   const about: [string, string][] = [
-    ["Business area", app.area.name],
+    [v.businessArea, app.area.name],
     ["Tier", app.tier ? `${app.tier}${app.tier === 1 ? " · critical" : ""}` : "Not set"],
     ["Lifecycle", app.lifecycle[0]!.toUpperCase() + app.lifecycle.slice(1)],
     ...(hosting.length ? [["Hosting", hosting.join(", ")] as [string, string]] : []),
@@ -175,7 +173,13 @@ export default async function AppOverviewPage({ params }: PageProps<"/applicatio
             </Link>
           )}
           {!repo && !pipeline && !scan && <p className="mt-1 text-[12.5px] text-faint">Linking these turns on the Health tab: commits, builds and scan results.</p>}
-          <LinksForm key={`${shown.repository}|${shown.pipeline}|${shown.security}`} appId={app.id} values={shown} />
+          {admin ? (
+            <LinksForm key={`${shown.repository}|${shown.pipeline}|${shown.security}`} appId={app.id} values={shown} />
+          ) : (
+            <Link href={`/admin?next=${encodeURIComponent(href(""))}`} className="mt-3 block text-[13px] text-faint hover:text-ink">
+              Unlock admin to edit links
+            </Link>
+          )}
         </Panel>
       </div>
     </div>

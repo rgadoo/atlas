@@ -1,16 +1,17 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { getActivity, getScoreTrend, getPortfolio, getShell, getToday } from "@/lib/data";
+import { getActivity, getScoreTrend, getPortfolio, getShell, getToday, getVocab } from "@/lib/data";
 import { BAND, ago, appHref, daysBetween, dayMonth, firstParam, monthYear, plural } from "@/lib/format";
 import { lastSupportDay, supportStatus } from "@/lib/scoring";
 import { appRow, appSupport, byAttention, coverage, SUPPORT_BAND, type Coverage } from "@/lib/coverage";
 import { AppTable, ViewToggle } from "@/components/app-table";
 import { Avatar, Empty, Panel, Sparkline } from "@/components/ui";
+import { count, lower } from "@/lib/vocab";
 
 export default async function PulsePage({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const list = firstParam(sp.view) === "list";
-  const [apps, today, trend, feedAll, shell] = await Promise.all([getPortfolio(), getToday(), getScoreTrend(), getActivity(undefined, 60), getShell()]);
+  const [apps, today, trend, feedAll, shell, v] = await Promise.all([getPortfolio(), getToday(), getScoreTrend(), getActivity(undefined, 60), getShell(), getVocab()]);
 
   if (apps.length === 0) return <Welcome />;
 
@@ -60,7 +61,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
   const feed = feedAll.filter((f) => !(f.kind === "import" && f.applicationId && summarised.has(runOf(f.detail)))).slice(0, 6);
 
   const weekStart = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000);
-  const sub = [plural(apps.length, "application"), plural(areas.length, "business area"), plural(shell.people, "person", "people"), hosting ? plural(hosting, "hosting platform") : null].filter(Boolean).join(" · ");
+  const sub = [count(apps.length, v.application, v.applications), count(areas.length, v.businessArea, v.businessAreas), shell.people === 1 ? "1 person" : `${shell.people} ${lower(v.people)}`, hosting ? plural(hosting, "hosting platform") : null].filter(Boolean).join(" · ");
 
   return (
     <div className="flex flex-col gap-5">
@@ -78,7 +79,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
       <CoverageStrip cov={cov} />
 
       {list ? (
-        <AppTable rows={apps.map((a) => appRow(a, today)).sort(byAttention)} />
+        <AppTable rows={apps.map((a) => appRow(a, today)).sort(byAttention)} vocab={v} />
       ) : (
         <>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">

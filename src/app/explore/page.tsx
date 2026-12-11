@@ -1,4 +1,4 @@
-import { getPortfolio, getToday } from "@/lib/data";
+import { getPortfolio, getToday, getVocab } from "@/lib/data";
 import { FACTOR_LABEL, type Factors } from "@/lib/scoring";
 import { appRow, coverage } from "@/lib/coverage";
 import { PageHeader } from "@/components/ui";
@@ -7,7 +7,7 @@ import { ExploreView, type ExploreApp } from "./explore-view";
 
 export default async function ExplorePage({ searchParams }: PageProps<"/explore">) {
   const sp = await searchParams;
-  const [apps, today] = await Promise.all([getPortfolio(), getToday()]);
+  const [apps, today, v] = await Promise.all([getPortfolio(), getToday(), getVocab()]);
   const cov = coverage(apps);
   const areaCode = firstParam(sp.area)?.toUpperCase() ?? null;
   const query = firstParam(sp.q)?.slice(0, 100) ?? "";
@@ -40,7 +40,7 @@ export default async function ExplorePage({ searchParams }: PageProps<"/explore"
         <p className="rounded-[14px] border border-dashed border-line-2 p-6 text-[14px] text-mute">No applications yet. Import your inventory to see them here.</p>
       ) : (
         // key: a new search or area from the URL starts a fresh view instead of keeping old state.
-        <ExploreView key={`${areaName}|${query}`} apps={data} initialArea={areaName} initialQuery={query} scoreReady={cov.scoreReady} hasTeams={apps.some((a) => a.team)} />
+        <ExploreView key={`${areaName}|${query}`} apps={data} initialArea={areaName} initialQuery={query} scoreReady={cov.scoreReady} hasTeams={apps.some((a) => a.team)} vocab={v} />
       )}
     </div>
   );

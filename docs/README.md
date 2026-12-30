@@ -138,6 +138,18 @@ GitHub runs all of this on every push and pull request (`.github/workflows/check
 
 To check every screen against sparse, messy data (no stack, no people, odd dates, mixed-case codes), load `scripts/edge-fixture.ts` into a scratch database; the comment at its top has the commands.
 
+### Updating a copy that runs without Docker
+
+Stop Atlas and back up its database, then:
+
+```bash
+git pull
+npm run sync    # packages, database changes, build; keeps your data and never loads the sample
+npm start
+```
+
+New settings, if any, are listed in `.env.example`; every one is optional unless it says otherwise.
+
 With Node 24 locally: `npm install`, `npx prisma generate`, `npm run dev` (uses `DATABASE_URL` from `.env`, see `.env.example`).
 
 ## Where things are

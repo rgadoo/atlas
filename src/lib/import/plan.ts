@@ -11,8 +11,9 @@
  */
 import { z } from "zod";
 import type { Category, Lifecycle } from "./cells";
-import { isNone, looksAlike, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey, guessCategory } from "./cells";
+import { isNone, alikeFinder, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey, guessCategory } from "./cells";
 import { repoRef } from "@/lib/format";
+import { guessType, makeKey, parseValue, type FieldType } from "@/lib/facts/values";
 import { DEFAULT_TITLE, FIELD, ROLE_FIELDS, ROLE_LABEL, isField, type FieldKey, type Role } from "./fields";
 
 // ───────────────────────────── Inputs ─────────────────────────────
@@ -22,12 +23,22 @@ export const ColumnMapSchema = z.object({
   headerRow: z.number().int().min(0).default(0),
   columns: z.array(z.string().nullable()).default([]),
 });
-export type ColumnMap = { sheet: number; headerRow: number; columns: (FieldKey | null)[] };
+/** `added`: for columns that aren't a built-in field, the added field they fill (its key), or NEW_FIELD. */
+export type ColumnMap = { sheet: number; headerRow: number; columns: (FieldKey | null)[]; added: (string | null)[] };
+
+/** A column kept as a field of its own that doesn't exist yet. */
+export const NEW_FIELD = "+new";
+const ADDED = "x:";
+/** An added-field choice as the column dropdown and the stored map write it: "x:<key>" or "x:+new". */
+export const addedChoice = (key: string) => `${ADDED}${key}`;
+export const readAdded = (v: unknown): string | null => (typeof v === "string" && /^x:(\+new|[a-z0-9_]{1,60})$/.test(v) ? v.slice(ADDED.length) : null);
+/** The map as it is stored: one entry per column. */
+export const storeColumnMap = (m: ColumnMap) => ({ sheet: m.sheet, headerRow: m.headerRow, columns: m.columns.map((c, i) => c ?? (m.added[i] ? addedChoice(m.added[i]!) : null)) });
 
 export function readColumnMap(json: unknown): ColumnMap {
   const p = ColumnMapSchema.safeParse(json);
   const v = p.success ? p.data : { sheet: 0, headerRow: 0, columns: [] };
-  return { ...v, columns: v.columns.map((c) => (isField(c) ? c : null)) };
+  return { ...v, columns: v.columns.map((c) => (isField(c) ? c : null)), added: v.columns.map(readAdded) };
 }
 
 /**
@@ -63,7 +74,10 @@ export interface Snapshot {
     assignments: { role: Role | "other"; personId: string | null; positionTitle: string | null; positionOpen: boolean; isPrimary: boolean }[];
     stack: string[];
     links: { kind: string; ref: string }[];
+    /** Answers to added fields, by field key. */
+    facts: Record<string, string>;
   }[];
+  fields: { key: string; label: string; type: FieldType; options: string[] }[];
   areas: { id: string; name: string; code: string }[];
   people: { id: string; fullName: string; aliases: string[] }[];
   techs: { id: string; name: string; category: string; aliases: string[] }[];
@@ -88,6 +102,8 @@ export interface AppWrite {
   /** scope: the technology categories this row replaces ("all" when the tech stack cell is filled). raw: null keeps the stored text. */
   stack?: { techs: TechRef[]; raw: string | null; scope: Category[] | "all" };
   links: Partial<Record<LinkKind, string>>;
+  /** Added fields this row answers. New ones are named by their key in Plan.newFields. */
+  facts: Record<string, string>;
   restore: boolean;
 }
 
@@ -127,6 +143,10 @@ export interface Plan {
   newPeople: { key: string; fullName: string }[];
   newTech: { key: string; name: string; category: Category }[];
   newAreas: string[];
+  /** Fields this import creates, from columns kept as new fields. */
+  newFields: { column: number; key: string; label: string; type: FieldType; options: string[] }[];
+  /** Answers to add to the lists of fields that already exist. */
+  newOptions: { key: string; option: string }[];
   personAliases: { personId: string; alias: string }[];
   /** Other spellings of a person created by this import. */
   newPersonAliases: { newKey: string; alias: string }[];
@@ -141,6 +161,9 @@ export interface Plan {
 
 const CATEGORIES: readonly Category[] = ["runtime", "framework", "data_access", "database", "os", "hosting", "language", "tool"];
 const lower = (s: string) => s.trim().toLowerCase();
+const MAX_NAME = 120;
+const MAX_CODE = 16;
+const MAX_DESCRIPTION = 2000;
 const LIFECYCLE_LABEL: Record<Lifecycle, string> = { planned: "Planned", active: "Active", maintenance: "Maintenance", retiring: "Retiring", retired: "Retired" };
 
 interface ParsedRow {
@@ -166,6 +189,8 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
     newPeople: [],
     newTech: [],
     newAreas: [],
+    newFields: [],
+    newOptions: [],
     personAliases: [],
     newPersonAliases: [],
     techAliases: [],
@@ -203,6 +228,29 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
     });
   });
 
+  // ── Added fields ──
+  // Which field each column fills. A column kept as a new field reuses one that already has its name.
+  const fieldOf = new Map<number, Snapshot["fields"][number]>();
+  const takenKeys = new Set(snap.fields.map((f) => f.key));
+  const usedKeys = new Set<string>();
+  map.added.forEach((choice, col) => {
+    if (!choice || map.columns[col]) return;
+    const label = (headers[col] ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    let field = snap.fields.find((f) => f.key === choice) ?? (choice === NEW_FIELD ? snap.fields.find((f) => lower(f.label) === lower(label)) : undefined);
+    if (!field) {
+      if (choice !== NEW_FIELD || !label) return;
+      const cells = parsed.map((r) => r.cells[col] ?? "");
+      if (cells.every((c) => !c.trim())) return;
+      const key = makeKey(label, takenKeys);
+      takenKeys.add(key);
+      field = { key, label, ...guessType(cells) };
+      plan.newFields.push({ column: col, ...field });
+    }
+    if (usedKeys.has(field.key)) return;
+    usedKeys.add(field.key);
+    fieldOf.set(col, field);
+  });
+
   // ── People: who is who ──
   const personByKey = new Map<string, string>();
   for (const p of snap.people) for (const n of [p.fullName, ...p.aliases]) if (!personByKey.has(nameKey(n))) personByKey.set(nameKey(n), p.id);
@@ -215,7 +263,7 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
         for (const t of tokens)
           if (t.kind === "person") {
             const k = nameKey(t.name);
-            if (!k) continue;
+            if (!k || t.name.length > MAX_NAME) continue;
             const e = seen.get(k) ?? { text: t.name, rows: [] };
             if (!e.rows.includes(r.row)) e.rows.push(r.row);
             seen.set(k, e);
@@ -225,17 +273,19 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
   const resolved = new Map<string, PersonRef>();
   for (const k of seen.keys()) if (personByKey.has(k)) resolved.set(k, { id: personByKey.get(k)! });
   const merges: [string, string][] = [];
+  const likePeople = alikeFinder(snap.people.flatMap((p) => [p.fullName, ...p.aliases].map((n) => ({ key: nameKey(n), item: p }))));
+  const likeInFile = alikeFinder(unknown.map((k) => ({ key: k, item: k })));
   for (const k of unknown) {
     const e = seen.get(k)!;
-    const existing = snap.people.filter((p) => [p.fullName, ...p.aliases].some((n) => looksAlike(k, nameKey(n)))).slice(0, 4);
+    const existing = [...new Set(likePeople(k))].slice(0, 8);
     // Another spelling in this same file; the one used in more rows is taken as the real one.
-    const inFile = unknown.filter((o) => o !== k && looksAlike(k, o) && (seen.get(o)!.rows.length > e.rows.length || (seen.get(o)!.rows.length === e.rows.length && (seen.get(o)!.rows[0]! < e.rows[0]! || (seen.get(o)!.rows[0] === e.rows[0] && o < k)))));
+    const inFile = likeInFile(k).filter((o) => o !== k && (seen.get(o)!.rows.length > e.rows.length || (seen.get(o)!.rows.length === e.rows.length && (seen.get(o)!.rows[0]! < e.rows[0]! || (seen.get(o)!.rows[0] === e.rows[0] && o < k)))));
     const options = [
       ...existing.map((p) => ({ value: `same:${p.id}`, label: `Same person as ${p.fullName}` })),
       ...inFile.map((o) => ({ value: `file:${o}`, label: `Same person as ${seen.get(o)!.text} (also in this file)` })),
       { value: "new", label: "A different person" },
     ];
-    const given = decisions.people[k];
+    const given = Object.hasOwn(decisions.people, k) ? decisions.people[k] : undefined;
     const answer = given && options.some((o) => o.value === given) ? given : null;
     if (options.length > 1) plan.peopleQuestions.push({ key: k, text: e.text, rows: e.rows, options, answer });
     if (answer?.startsWith("same:")) {
@@ -284,7 +334,7 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
     }
   const techRef = new Map<string, TechRef | null>();
   for (const [k, e] of techSeen) {
-    const answer = decisions.tech[k] ?? "skip";
+    const answer = (Object.hasOwn(decisions.tech, k) ? decisions.tech[k] : undefined) ?? "skip";
     if (answer.startsWith("alias:") && techName.has(answer.slice(6))) {
       techRef.set(k, { id: answer.slice(6) });
       plan.techAliases.push({ techId: answer.slice(6), alias: e.text });
@@ -321,9 +371,19 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
     const changes: string[] = [];
     const fromName = parseAppName(r.get("name").split("\n")[0] ?? "");
     let code = r.get("code").split("\n")[0]!.trim() || fromName.code || "";
-    const name = fromName.name;
+    let name = fromName.name;
+    const short = name.slice(0, MAX_NAME).trim();
 
-    const app = (code && byCode.get(lower(code))) || (name && byName.get(lower(name))) || null;
+    const app = (code && byCode.get(lower(code))) || (name && (byName.get(lower(name)) ?? byName.get(lower(short)))) || null;
+    // The same limits as the form for adding an app, so that everything imported can be edited afterwards.
+    if (name !== short && app?.name !== name) {
+      issues.push(`The name is longer than ${MAX_NAME} characters, so the end was cut off.`);
+      name = short;
+    }
+    if (code && lower(code) !== lower(app?.code ?? "") && (code.length > MAX_CODE || lower(code) === "new" || /^\.+$/.test(code))) {
+      issues.push(`“${code.slice(0, 40)}” can't be a code in Atlas (${MAX_CODE} characters at most, and not “new”), so ${app ? `this app keeps ${app.code}` : "Atlas made one up"}.`);
+      code = app?.code ?? makeCode(name, (c) => takenCodes.has(lower(c)));
+    }
     if (!name && !app) {
       plan.rows.push({ row: r.row, status: "skipped", code, name: "", changes, issues: ["No app name, so this row is skipped."] });
       continue;
@@ -358,7 +418,7 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
     takenCodes.add(lower(code));
     if (app) matched.add(app.id);
 
-    const write: AppWrite = { appId: app?.id ?? null, code, name: name || app!.name, roles: {}, links: {}, restore: false };
+    const write: AppWrite = { appId: app?.id ?? null, code, name: name || app!.name, roles: {}, links: {}, facts: {}, restore: false };
     if (app) {
       if (app.code !== code) changes.push(`Code: ${app.code} → ${code}`);
       if (name && app.name !== name) changes.push(`Name: ${app.name} → ${name}`);
@@ -368,8 +428,12 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
       }
     }
 
-    const description = r.get("description");
+    let description = r.get("description");
     if (description) {
+      if (description.length > MAX_DESCRIPTION && app?.description !== description) {
+        issues.push(`The description is longer than ${MAX_DESCRIPTION.toLocaleString("en-US")} characters, so the end was cut off.`);
+        description = description.slice(0, MAX_DESCRIPTION).trim();
+      }
       write.description = description;
       if (app && app.description !== description) changes.push("Description updated");
     }
@@ -428,13 +492,22 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
             continue;
           }
           const ref = resolved.get(nameKey(t.name));
-          if (!ref) continue;
+          if (!ref) {
+            issues.push(`${ROLE_LABEL[f.role]}: “${t.name.slice(0, 60)}${t.name.length > 60 ? "…" : ""}” doesn't look like a name, so it was left out.`);
+            continue;
+          }
           const id = "id" in ref ? ref.id : `new:${ref.newKey}`;
           if (seenIds.has(id)) continue;
           seenIds.add(id);
           list.push({ person: ref, primary: t.primary });
         }
-        if (f.role === "business_owner" && list.length && !list.some((x) => x.primary)) list[0]!.primary = true;
+        // No * in the cell says nothing about who leads: whoever does now stays, if still on the list.
+        if (!list.some((x) => x.primary)) {
+          const lead = app?.assignments.find((x) => x.role === f.role && x.isPrimary);
+          const still = lead && list.find((x) => ("person" in x ? "id" in x.person && x.person.id === lead.personId : !lead.personId && lower(x.open) === lower(lead.positionTitle ?? "")));
+          if (still) still.primary = true;
+          else if (f.role === "business_owner" && list.length) list[0]!.primary = true;
+        }
       }
       write.roles[f.role] = list;
       if (app) {
@@ -459,6 +532,10 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
           ...removed.map((n) => `− ${n}`),
           ...left.map((t) => `− open position (${t})`),
         ];
+        const who = (x: Assignee) => ("person" in x ? label(x.person) : `open position (${x.open})`);
+        const leads = list.filter((x) => x.primary).map(who).sort();
+        const ledBy = before.filter((x) => x.isPrimary).map((x) => (x.personId ? (personName.get(x.personId) ?? "?") : `open position (${x.positionTitle ?? ""})`)).sort();
+        if (before.length && leads.length && leads.join("\n").toLowerCase() !== ledBy.join("\n").toLowerCase()) parts.push(`${f.role === "developer" ? "lead" : "main contact"}: ${leads.join(", ")}`);
         if (parts.length) changes.push(`${ROLE_LABEL[f.role]}: ${parts.join(", ")}`);
       } else if (list.length) {
         const mark = (x: Assignee) => (x.primary && list.length > 1 ? (f.role === "developer" ? " (lead)" : " (primary)") : "");
@@ -507,6 +584,26 @@ export function planImport(sheet: string[][], map: ColumnMap, decisions: Decisio
       );
       write.links[l.kind] = known ?? ref;
       if (!known) changes.push(`${l.label}: ${current.length ? `${current.join(", ")} → ` : ""}${ref}`);
+    }
+
+    // Added fields. A blank cell leaves the answer alone.
+    for (const [col, field] of fieldOf) {
+      const got = parseValue(field.type, field.options, r.cells[col] ?? "");
+      if (got.error !== undefined) {
+        issues.push(`${field.label}: ${got.error}, so it was left as it is.`);
+        continue;
+      }
+      if (got.value === null) continue;
+      let value = got.value;
+      if (got.newOption) {
+        const already = plan.newOptions.find((o) => o.key === field.key && lower(o.option) === lower(got.newOption!));
+        if (already) value = already.option;
+        else plan.newOptions.push({ key: field.key, option: got.newOption });
+      }
+      write.facts[field.key] = value;
+      const was = app?.facts[field.key];
+      const short = (s: string) => (s.length > 60 ? `${s.slice(0, 60)}…` : s);
+      if (was !== value) changes.push(`${field.label}: ${was ? `${short(was)} → ` : ""}${short(value)}`);
     }
 
     const status: RowPlan["status"] = !app ? "new" : changes.length ? "update" : "same";

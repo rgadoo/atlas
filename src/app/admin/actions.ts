@@ -11,9 +11,9 @@ export type UnlockState = { error: string | null };
 /** Checks the typed key and, if it matches, unlocks the admin area in this browser. */
 export async function unlock(_: UnlockState, formData: FormData): Promise<UnlockState> {
   const key = adminKey();
-  if (!key) return { error: "The admin area is off: no admin key is set." };
+  if (!key) return { error: "Editing isn’t set up: no key is set." };
   const typed = String(formData.get("key") ?? "");
-  if (!typed.trim()) return { error: "Enter the admin key." };
+  if (!typed.trim()) return { error: "Enter the editing key." };
 
   const client = await clientId();
   const now = Date.now();
@@ -38,8 +38,8 @@ export async function unlock(_: UnlockState, formData: FormData): Promise<Unlock
 }
 
 /** Locks the admin area again in this browser. */
-export async function lock(): Promise<void> {
+export async function lock(formData: FormData): Promise<void> {
   (await cookies()).delete(ADMIN_COOKIE);
   revalidatePath("/", "layout");
-  redirect("/admin");
+  redirect(safeNext(formData.get("next")));
 }

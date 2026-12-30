@@ -1,11 +1,16 @@
 import Link from "next/link";
-import { getPortfolio, getToday, getVocab } from "@/lib/data";
+import { getPortfolio, getShell, getToday, getVocab } from "@/lib/data";
 import type { AppSummary } from "@/lib/portfolio";
 import { appRow, appSupport, byAttention, coverage } from "@/lib/coverage";
 import { AppCard } from "@/components/app-card";
 import { AppTable, tableColumns, ViewToggle } from "@/components/app-table";
 import { Empty } from "@/components/ui";
 import { AdminEditLink } from "@/components/admin-edit";
+import { ConfirmButton } from "@/components/form-kit";
+import { isAdmin } from "@/lib/admin";
+import { prisma } from "@/lib/db";
+import { lower } from "@/lib/vocab";
+import { archiveAppAction } from "./_forms/actions";
 import { firstParam, plainParams, plural } from "@/lib/format";
 import { FilterBar } from "@/components/filter-bar";
 import { LIFECYCLE_LABEL, SOURCING_LABEL } from "@/lib/forms/apps";
@@ -28,9 +33,10 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
   const tech = firstParam(sp.tech) ?? null;
   const list = firstParam(sp.view) === "list";
   const [apps, today, v] = await Promise.all([getPortfolio(), getToday(), getVocab()]);
+  const shell = await getShell();
   const cov = coverage(apps);
   const filter = FILTERS.find((f) => f.key === filterKey) ?? FILTERS[0]!;
-  const area = areaParam ? (apps.find((a) => a.area.code.toUpperCase() === areaParam)?.area ?? null) : null;
+  const area = areaParam ? (shell.areas.find((a) => a.code.toUpperCase() === areaParam) ?? null) : null;
   const lifecycle = firstParam(sp.lifecycle) ?? "";
   const sourcing = firstParam(sp.sourcing) ?? "";
   const person = firstParam(sp.person) ?? "";
@@ -68,14 +74,14 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
       <div className="mb-5 flex flex-wrap items-end gap-4">
         <div>
           <div className="lbl mb-2">Portfolio</div>
-          <h1 className="text-[34px] leading-tight font-semibold tracking-tight">
+          <h1 className="text-[28px] leading-tight sm:text-[34px] font-semibold tracking-tight">
             {v.applications} <span className="text-faint">{shown.length}</span>
           </h1>
         </div>
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="text-[13px] text-mute">{cov.scoreReady ? "Lowest score first" : "Out of support first"}</span>
           <ViewToggle list={list} boardHref={href({ view: null })} listHref={href({ view: "list" })} boardLabel="Cards" />
-          <AdminEditLink href="/admin/applications" />
+          <AdminEditLink href="/applications/new" label={`+ Add ${lower(v.application)}`} />
         </div>
       </div>
 
@@ -110,7 +116,7 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
         })}
       </div>
 
-      {apps.length === 0 && <Empty>No applications yet. <Link href="/import" className="link">Import your inventory →</Link></Empty>}
+      {apps.length === 0 && <Empty>No {lower(v.applications)} yet. <Link href="/data" className="link">Add your list →</Link></Empty>}
       {apps.length > 0 && shown.length === 0 && <Empty>No apps match this filter.</Empty>}
       <div className="flex flex-col gap-8">
         {areas.map((area) => {
@@ -143,6 +149,28 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
           );
         })}
       </div>
+      <Archived />
     </div>
+  );
+}
+
+/** Apps taken out of use, with a way back. Only while editing is on. */
+async function Archived() {
+  if (!(await isAdmin())) return null;
+  const apps = await prisma.application.findMany({ where: { archivedAt: { not: null } }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" } });
+  if (!apps.length) return null;
+  return (
+    <details className="panel mt-8 p-5">
+      <summary className="cursor-pointer text-[15px] font-semibold">Archived ({apps.length})</summary>
+      <ul className="mt-3">
+        {apps.map((a) => (
+          <li key={a.id} className="flex items-center gap-3 border-t border-line py-2.5 text-[14px]">
+            <span className="font-mono text-[12.5px] text-code-ink">{a.code}</span>
+            <span className="flex-1">{a.name}</span>
+            <ConfirmButton action={archiveAppAction} fields={{ id: a.id, archive: "no" }} label="Bring back" />
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

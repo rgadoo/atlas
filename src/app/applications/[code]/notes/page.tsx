@@ -4,13 +4,14 @@ import { prisma } from "@/lib/db";
 import { getActivity, getAppDetail, getVocab } from "@/lib/data";
 import { dayMonth, fullDate } from "@/lib/format";
 import { Panel, Sparkline } from "@/components/ui";
+import { DocumentList } from "@/components/document-list";
 
 export default async function AppNotesPage({ params }: PageProps<"/applications/[code]/notes">) {
   const { code } = await params;
   const detail = await getAppDetail(code);
   if (!detail) notFound();
-  const { app, notes, scoreHistory } = detail;
-  const [events, sets, v] = await Promise.all([
+  const { app, notes, documents, scoreHistory } = detail;
+  const [events, sets, v, fields] = await Promise.all([
     getActivity(app.id, 50),
     // Change sets that touched this app, newest first, with just this app's field changes.
     prisma.changeSet.findMany({
@@ -32,17 +33,18 @@ export default async function AppNotesPage({ params }: PageProps<"/applications/
       },
     }),
     getVocab(),
+    prisma.customField.findMany({ select: { key: true, label: true } }),
   ]);
+  const added = new Map(fields.map((f) => [f.key, f.label]));
   const order = Object.keys(FIELD_LABEL);
   const scores = scoreHistory.map((h) => h.valueNum ?? 0);
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-5">
-        <Panel title="Notes" sub={notes.length ? `${notes.length} total` : undefined}>
-          {notes.length === 0 ? (
-            <p className="text-[13.5px] text-faint">No notes yet. Interview notes, risks, questions and decisions about this app collect here.</p>
-          ) : (
+        <DocumentList docs={documents} code={app.code} />
+        {notes.length > 0 && (
+        <Panel title="Short notes" sub={`${notes.length} total`}>
             <div className="flex flex-col gap-2.5">
               {notes.map((n) => (
                 <div key={n.id} className="rounded-[10px] bg-well p-3">
@@ -54,8 +56,8 @@ export default async function AppNotesPage({ params }: PageProps<"/applications/
                 </div>
               ))}
             </div>
-          )}
         </Panel>
+        )}
         {scores.length > 1 && (
           <Panel title="Score over time" sub="Nightly score, last 12 weeks">
             <Sparkline values={scores} width={420} height={70} color="var(--color-accent)" />
@@ -87,7 +89,7 @@ export default async function AppNotesPage({ params }: PageProps<"/applications/
                         const now = showValue(c.field, c.newValue);
                         return (
                           <div key={c.id} className="contents">
-                            <dt className="text-mute">{fieldLabel(c.field, v)}</dt>
+                            <dt className="text-mute">{fieldLabel(c.field, v, added)}</dt>
                             <dd className="min-w-0">
                               {was !== null && <span className="text-faint line-through decoration-line-2">{was}</span>}
                               {was !== null && <span className="mx-1.5 text-faint">→</span>}

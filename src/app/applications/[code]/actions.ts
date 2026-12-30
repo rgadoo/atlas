@@ -12,7 +12,7 @@ export type LinksState = { error: string | null; saved: boolean; values?: LinkVa
 export async function saveLinks(_: LinksState, formData: FormData): Promise<LinksState> {
   const get = (n: string) => String(formData.get(n) ?? "").slice(0, 500);
   const values: LinkValues = { repository: get("repository"), pipeline: get("pipeline"), security: get("security") };
-  if (!(await isAdmin())) return { error: "The admin area is locked. Unlock it to change links.", saved: false, values };
+  if (!(await isAdmin())) return { error: "Editing was turned off. Turn it on again to change links.", saved: false, values };
   const result = await applyLinks(prisma, get("appId"), values);
   if ("error" in result) return { error: result.error, saved: false, values };
   // A link changes this app's signals, score and Health tab everywhere.

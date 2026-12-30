@@ -58,7 +58,7 @@ export function Sparkline({ values, width = 84, height = 22, color = "var(--colo
   const max = Math.max(1, ...values);
   const pts = values.map((v, i) => `${(i / (values.length - 1)) * width},${height - 2 - (v / max) * (height - 4)}`).join(" ");
   return (
-    <svg width={width} height={height}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="max-w-full">
       <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
@@ -86,13 +86,13 @@ export function Panel({ title, sub, action, children, className = "" }: { title?
 
 export function PageHeader({ eyebrow, title, sub, right }: { eyebrow: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-6 flex items-end gap-6">
-      <div>
+    <div className="mb-6 flex flex-wrap items-end gap-x-6 gap-y-4">
+      <div className="min-w-0 flex-[1_1_320px]">
         <div className="lbl mb-2">{eyebrow}</div>
-        <h1 className="text-[34px] leading-tight font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-[28px] leading-tight sm:text-[34px] font-semibold tracking-tight">{title}</h1>
         {sub && <p className="mt-1 text-[15px] text-mute">{sub}</p>}
       </div>
-      {right && <div className="ml-auto flex gap-2">{right}</div>}
+      {right && <div className="flex flex-wrap gap-2">{right}</div>}
     </div>
   );
 }

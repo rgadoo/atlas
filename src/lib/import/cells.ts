@@ -74,6 +74,26 @@ export type PersonToken = { kind: "person"; name: string; primary: boolean } | {
 
 const OPEN = /\b(tbd|tbh|tba|vacant|vacancy|open|opening|to be (?:hired|determined|filled)|hiring|unfilled|new hire)\b/i;
 
+const LETTER = /\p{L}/u;
+
+/**
+ * "Ortiz, Sam; Patel, Uma" → "Sam Ortiz; Uma Patel", the way mail programs write a list of people. Only when
+ * every entry between semicolons or line breaks is a family name, one comma and a first name.
+ */
+function lastFirst(cell: string): string {
+  const parts = cell.split(/[;\n]+/).map((p) => p.trim()).filter((p) => p && !isNone(p));
+  const names = parts.map((p) => {
+    if (OPEN.test(p)) return p;
+    const m = p.match(/^([^,/|]{1,60}), ?([^,/|]{1,60})$/);
+    if (!m) return null;
+    const words = (t: string) => t.replace(/[([][^)\]]*[)\]]|\*/g, " ").trim().split(/\s+/).filter(Boolean).length;
+    // Two full names: "Sam Ortiz, Uma Patel".
+    if (words(m[1]!) > 1 && words(m[2]!) > 1) return null;
+    return words(m[1]!) && words(m[2]!) && words(m[2]!) <= 2 ? `${m[2]} ${m[1]}` : null;
+  });
+  return parts.length > 1 && names.every((n) => n !== null) && names.some((n, i) => n !== parts[i]) ? names.join("\n") : cell;
+}
+
 /**
  * One people cell → people and open positions, or "none" for NA.
  * Splits on ; , / | new lines and " and ". A * marks the primary person (owner or lead).
@@ -85,27 +105,27 @@ export function splitPeople(cell: string): PersonToken[] | "none" {
   if (isNone(s)) return "none";
   const safe = s.replace(/\bn\s*\/\s*a\b/gi, "NA");
   const out: PersonToken[] = [];
-  for (const raw of safe.split(/\s*(?:[;,/|\n\r]+|\s+and\s+|\s+&\s+)\s*/i)) {
+  for (const raw of lastFirst(safe.replace(/[^\S\n]+/g, " ")).split(/ ?(?:[;,/|\n\r]+| and | & ) ?/i)) {
     let t = clean(raw);
     if (!t || isNone(t)) continue;
     const primary = t.includes("*");
     t = clean(t.replace(/\*/g, ""));
     if (OPEN.test(t)) {
       const title = clean(t.replace(/[([][^)\]]*[)\]]/g, " ").replace(new RegExp(OPEN.source, "gi"), " ").replace(/[-–:]+\s*$/, "").replace(/^\s*[-–:]+/, ""));
-      out.push({ kind: "open", title: /[a-z]/i.test(title) ? title : null, primary });
+      out.push({ kind: "open", title: LETTER.test(title) ? title : null, primary });
       continue;
     }
     // Notes in brackets ("(contractor)") and FTE figures ("0.5", "50%") are not part of the name.
     t = clean(t.replace(/[([][^)\]]*[)\]]/g, " ").replace(/\b\d+(?:\.\d+)?\s*(?:%|fte)?(?=\s|$)/gi, " ").replace(/\bfte\b/gi, " "));
-    if (!/[a-z]/i.test(t)) continue;
+    if (!LETTER.test(t)) continue;
     out.push({ kind: "person", name: t, primary });
   }
   return out;
 }
 
-/** How a person's name is compared: case, accents, dots and extra spaces ignored. */
+/** How a person's name is compared: case, accents, dots and extra spaces ignored. Any alphabet. */
 export function nameKey(s: string): string {
-  return clean(s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z' -]+/g, " "));
+  return clean(s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{M}' -]+/gu, " "));
 }
 
 /** Edit distance, capped: returns cap+1 as soon as it is clearly bigger. */
@@ -127,7 +147,8 @@ export function distance(a: string, b: string, cap = 3): number {
 
 /**
  * Two different spellings that are probably one person: a typo ("Sam Ortis"),
- * a short first name ("Sam" / "Samuel"), or an initial ("S. Ortiz"). Both arguments are nameKeys.
+ * a short first name ("Sam" / "Samuel"), an initial ("S. Ortiz"), or only part of the name ("Sam").
+ * Both arguments are nameKeys.
  */
 export function looksAlike(a: string, b: string): boolean {
   if (a === b) return false;
@@ -135,11 +156,42 @@ export function looksAlike(a: string, b: string): boolean {
   if (distance(a, b, limit) <= limit) return true;
   const wa = a.split(" ");
   const wb = b.split(" ");
-  if (wa.length < 2 || wb.length < 2) return false;
+  if (wa.length === 1 || wb.length === 1) {
+    const [part, whole] = wa.length === 1 ? [wa[0]!, wb] : [wb[0]!, wa];
+    return part.length > 1 && whole.includes(part);
+  }
   if (wa[wa.length - 1] !== wb[wb.length - 1]) return false;
   const fa = wa[0]!;
   const fb = wb[0]!;
   return fa[0] === fb[0] && (fa.length === 1 || fb.length === 1 || fa.startsWith(fb) || fb.startsWith(fa));
+}
+
+/**
+ * Finds the names that look alike among many. Comparing every pair letter by letter takes seconds for a
+ * long list, so pairs that can't be alike are ruled out first by the letters they are made of.
+ */
+export function alikeFinder<T>(names: readonly { key: string; item: T }[]): (key: string) => T[] {
+  const letters = (k: string) => [...k].reduce((m, c) => m | (1 << (c.charCodeAt(0) % 32)), 0);
+  const ends = (k: string) => {
+    const w = k.split(" ");
+    return { one: w.length === 1, last: w[w.length - 1]! };
+  };
+  const bits = (n: number) => {
+    let c = 0;
+    for (; n; n &= n - 1) c++;
+    return c;
+  };
+  const known = names.map((n) => ({ ...n, mask: letters(n.key), ...ends(n.key) }));
+  return (key) => {
+    const mask = letters(key);
+    const { one, last } = ends(key);
+    return known
+      .filter((n) => {
+        const typo = Math.abs(n.key.length - key.length) <= 2 && bits(n.mask ^ mask) <= 4;
+        return (typo || n.last === last || one || n.one) && looksAlike(key, n.key);
+      })
+      .map((n) => n.item);
+  };
 }
 
 // ───────────────────────────── Technology ─────────────────────────────
@@ -153,7 +205,7 @@ export function splitStack(cell: string): string[] {
   const s = cell.replace(/ /g, " ");
   if (!s.trim() || isNone(s)) return [];
   const parts: string[] = [];
-  const pieces = s.replace(/[([]([^)\]]*)[)\]]/g, ", $1, ").split(/\s*(?:[,;|\n\r]+|\s+and\s+|\s+&\s+|\s\/\s?|\/\s)\s*/i);
+  const pieces = s.replace(/[^\S\n]+/g, " ").replace(/[([]([^)\]]*)[)\]]/g, ", $1, ").split(/ ?(?:[,;|\n\r]+| and | & | \/ ?|\/ ) ?/i);
   const seen = new Set<string>();
   for (const p of pieces) {
     const t = clean(p).replace(/^[-–•·]+\s*/, "").replace(/[.:]+$/, "");
@@ -166,9 +218,16 @@ export function splitStack(cell: string): string[] {
   return parts;
 }
 
-/** How a technology name is compared: only letters and digits, and no leading "Microsoft"/"MS". */
+/**
+ * How a technology name is compared: letters and digits, without a leading "Microsoft" or "MS". A + or #
+ * after a letter (C++, C#) and a dot between digits (Java 1.8 is not Java 18) make a difference.
+ */
 export function techKey(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^(microsoft|ms)(?=.)/, "");
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9+#.]+/g, "")
+    .replace(/(?<!\d)\.|\.(?!\d)|(?<![a-z+#])[+#]/g, "")
+    .replace(/^(microsoft|ms)(?=.)/, "");
 }
 
 /** A first guess at a new technology's category, shown for the person to correct. */

@@ -3,17 +3,19 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { getVocab } from "@/lib/data";
-import { plural } from "@/lib/format";
+import { safePath } from "@/lib/admin-token";
+import { firstParam, plural } from "@/lib/format";
 import { uuid } from "@/lib/forms/common";
 import { lower } from "@/lib/vocab";
+import { Fresh } from "@/components/fresh";
 import { ActionForm, ConfirmButton } from "@/components/form-kit";
 import { Field, INPUT } from "@/components/fields";
 import { Panel } from "@/components/ui";
 import { AdminHeader } from "../../admin-ui";
 import { deleteAreaAction, saveAreaAction } from "../actions";
 
-/** Admin → Business areas → one area (or "new"). */
-export default async function AdminAreaPage({ params }: PageProps<"/admin/areas/[id]">) {
+/** Settings → Business areas → one area (or "new"). */
+export default async function AdminAreaPage({ params, searchParams }: PageProps<"/admin/areas/[id]">) {
   await connection();
   const { id: idParam } = await params;
   await requireAdmin(`/admin/areas/${encodeURIComponent(idParam)}`);
@@ -23,14 +25,15 @@ export default async function AdminAreaPage({ params }: PageProps<"/admin/areas/
   const [v, area] = await Promise.all([getVocab(), id ? prisma.businessArea.findUnique({ where: { id }, include: { _count: { select: { applications: true } } } }) : null]);
   if (!isNew && !area) notFound();
 
+  const back = safePath(firstParam((await searchParams).back)) ?? "/admin/areas";
   return (
     <div className="max-w-[880px]">
       <AdminHeader title={area ? area.name : `Add ${lower(v.businessArea)}`} back={{ href: "/admin/areas", label: v.businessAreas }} />
       <div className="flex flex-col gap-5">
         <Panel title="Details">
-          <ActionForm action={saveAreaAction} submit={area ? "Save" : `Add ${lower(v.businessArea)}`} saved="Saved. The sidebar and every page show the change.">
+          <Fresh><ActionForm action={saveAreaAction} submit={area ? "Save" : `Add ${lower(v.businessArea)}`} back={back}>
             {area && <input type="hidden" name="id" value={area.id} />}
-            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+            <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 gap-y-4">
               <Field label="Name">
                 <input name="name" required maxLength={60} defaultValue={area?.name} placeholder="Finance" autoComplete="off" className={INPUT} />
               </Field>
@@ -44,13 +47,13 @@ export default async function AdminAreaPage({ params }: PageProps<"/admin/areas/
                 <input name="sortOrder" type="number" min={0} max={999} defaultValue={area?.sortOrder} className={`${INPUT} max-w-[120px]`} />
               </Field>
             </div>
-          </ActionForm>
+          </ActionForm></Fresh>
         </Panel>
         {area && (
           <Panel title="Remove">
             {area._count.applications ? (
               <p className="text-[13.5px] text-mute">
-                {plural(area._count.applications, lower(v.application), lower(v.applications))} (archived ones included) belong here. Move them to another {lower(v.businessArea)} on their forms before removing it.
+                {plural(area._count.applications, lower(v.application), lower(v.applications))} (archived ones included) belong here. Move them to another {lower(v.businessArea)} before removing it.
               </p>
             ) : (
               <ConfirmButton action={deleteAreaAction} fields={{ id: area.id }} label={`Remove this ${lower(v.businessArea)}`} confirm={`Remove ${area.name}? This can't be undone.`} />

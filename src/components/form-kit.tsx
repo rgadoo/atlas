@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { startTransition, useActionState, useState, type ReactNode } from "react";
 
 /** What every admin save action returns. `n` counts saves, so the same message can show again. */
@@ -22,6 +23,9 @@ export function ActionForm({
   version,
   note,
   submitClass = "btn btn-pri",
+  back,
+  cancel = back,
+  disabled = false,
 }: {
   action: FormAction;
   submit: string;
@@ -32,6 +36,11 @@ export function ActionForm({
   version?: string;
   note?: ReactNode;
   submitClass?: string;
+  /** The page this form was opened from: Cancel goes there, and so does the action after saving. */
+  back?: string;
+  /** Where Cancel goes when that isn't where saving goes. */
+  cancel?: string;
+  disabled?: boolean;
 }) {
   const [state, dispatch, pending] = useActionState(action, START);
   const [touchedAt, setTouchedAt] = useState(-1);
@@ -49,11 +58,17 @@ export function ActionForm({
         startTransition(() => dispatch(fd));
       }}
     >
+      {back && <input type="hidden" name="back" value={back} />}
       {children}
-      <div className={bar === "sticky" ? "sticky bottom-0 z-10 mt-5 flex items-center gap-4 border-t border-line bg-bg/95 py-4" : "mt-5 flex flex-wrap items-center gap-4"}>
-        <button disabled={pending} className={`${submitClass} disabled:opacity-60`}>
+      <div className={bar === "sticky" ? "sticky bottom-0 z-10 mt-5 flex items-center gap-4 border-t border-line bg-bg py-4" : "mt-5 flex flex-wrap items-center gap-4"}>
+        <button disabled={pending || disabled} className={`${submitClass} disabled:opacity-60`}>
           {pending ? "Saving…" : submit}
         </button>
+        {cancel && (
+          <Link href={cancel} className="btn">
+            Cancel
+          </Link>
+        )}
         {state.error && (
           <p role="alert" className="text-[13px] text-critical">
             {state.error}

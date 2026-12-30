@@ -1,18 +1,31 @@
+import { stackStamp } from "@/lib/forms/apps";
+import { Fresh } from "@/components/fresh";
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getAppDetail, getToday } from "@/lib/data";
-import { LAYER } from "@/lib/portfolio";
-import { ago, daysBetween, fullDate, monthYear, plural, primaryLink, repoName } from "@/lib/format";
+import { requireAdmin } from "@/lib/admin";
+import { getAppDetail, getToday, getVocab } from "@/lib/data";
+import { prisma } from "@/lib/db";
+import { TECH_CATEGORIES, TECH_CATEGORY_LABEL } from "@/lib/forms/catalog";
+import { LAYER, type AppSummary } from "@/lib/portfolio";
+import { lower, type Vocab } from "@/lib/vocab";
+import { StackEditor } from "../../_forms/stack-editor";
+import { ago, appHref, daysBetween, firstParam, fullDate, monthYear, plural, primaryLink, repoName } from "@/lib/format";
 import { lastSupportDay, supportStatus, SUPPORT_LABEL } from "@/lib/scoring";
 import { Runway } from "@/components/runway";
 import { Panel, RepoLink } from "@/components/ui";
 
 const LAYERS = ["Web", "Runtime", "Data", "Host"];
 
-export default async function AppTechnologyPage({ params }: PageProps<"/applications/[code]/technology">) {
+export default async function AppTechnologyPage({ params, searchParams }: PageProps<"/applications/[code]/technology">) {
   const { code } = await params;
-  const [detail, today] = await Promise.all([getAppDetail(code), getToday()]);
+  const [detail, today, v] = await Promise.all([getAppDetail(code), getToday(), getVocab()]);
   if (!detail) notFound();
   const { app, links } = detail;
+  const base = appHref(app.code, "/technology");
+  if (firstParam((await searchParams).edit)) {
+    await requireAdmin(`${base}?edit=1`);
+    return <EditStack app={app} v={v} back={base} />;
+  }
 
   const current = app.stack.filter((s) => s.status === "current");
   const target = app.stack.find((s) => s.status === "target");
@@ -53,7 +66,7 @@ export default async function AppTechnologyPage({ params }: PageProps<"/applicat
 
       <Panel title="Stack" sub={current.length ? "Each part and how long its vendor keeps patching it" : undefined}>
         {current.length === 0 ? (
-          <p className="text-[13.5px] text-faint">No technology recorded yet. A Tech stack column in your sheet fills this in.</p>
+          <p className="text-[13.5px] text-faint">No technology recorded yet.</p>
         ) : (
           <div className="-mt-1">
             {LAYERS.map((layer) => {
@@ -63,8 +76,8 @@ export default async function AppTechnologyPage({ params }: PageProps<"/applicat
                 const st = statusText(s);
                 return (
                   <div key={s.id} className="flex flex-wrap items-center gap-3 border-b border-line py-2.5 text-[14px] last:border-0">
-                    <span className="lbl w-20">{i === 0 ? layer : ""}</span>
-                    <span className="flex-1">{s.name}</span>
+                    <span className="lbl w-16 sm:w-20">{i === 0 ? layer : ""}</span>
+                    <Link href={`/technology/${s.id}`} className="flex-1 hover:text-accent-ink">{s.name}</Link>
                     <span className={st.cls}>{st.text}</span>
                   </div>
                 );
@@ -96,8 +109,30 @@ export default async function AppTechnologyPage({ params }: PageProps<"/applicat
             </div>
           </dl>
         ) : (
-          <p className="text-[13.5px] text-faint">No repository linked. Use “Edit links” on the Overview tab, or add a Repository column to your sheet.</p>
+          <p className="text-[13.5px] text-faint">No repository linked. Link one under Code & tools on the Overview tab.</p>
         )}
+      </Panel>
+    </div>
+  );
+}
+
+async function EditStack({ app, v, back }: { app: AppSummary; v: Vocab; back: string }) {
+  const [techs, used] = await Promise.all([
+    prisma.technology.findMany({ select: { id: true, name: true, category: true }, orderBy: [{ category: "asc" }, { name: "asc" }] }),
+    prisma.applicationTechnology.findMany({ where: { applicationId: app.id }, select: { technologyId: true, status: true } }),
+  ]);
+  return (
+    <div className="max-w-[880px]">
+      <Panel title={`Edit ${lower(v.technology)}`} sub="What it runs on today, and what it is moving to">
+        <Fresh><StackEditor
+          appId={app.id}
+          back={back}
+          was={stackStamp(used)}
+          techs={techs.map((t) => ({ id: t.id, name: t.name, group: TECH_CATEGORY_LABEL[t.category] }))}
+          categories={TECH_CATEGORIES.map((c) => ({ key: c, label: TECH_CATEGORY_LABEL[c] }))}
+          current={used.filter((s) => s.status === "current").map((s) => s.technologyId)}
+          target={used.find((s) => s.status === "target")?.technologyId ?? null}
+        /></Fresh>
       </Panel>
     </div>
   );

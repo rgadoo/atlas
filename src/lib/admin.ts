@@ -4,12 +4,16 @@
  */
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { AttemptLimiter, keyStatus, tokenValid, type KeyStatus } from "@/lib/admin-token";
 
 export const ADMIN_COOKIE = "atlas_admin";
 
+/** True when a proxy passes other computers' requests on to Atlas. */
+export const behindProxy = () => process.env.ATLAS_TRUST_PROXY === "true";
+
 export function adminKeyStatus(): KeyStatus {
-  return keyStatus(process.env.ATLAS_ADMIN_KEY);
+  return keyStatus(process.env.ATLAS_ADMIN_KEY, behindProxy());
 }
 
 /** The configured key, or null while the admin area is off (no key, or too short). */
@@ -19,6 +23,8 @@ export function adminKey(): string | null {
 
 /** True when this request comes from a browser that unlocked the admin area. Reads the request's cookies. */
 export async function isAdmin(): Promise<boolean> {
+  // The cookie is checked against the time now, so this never belongs in a page prepared ahead of a visit.
+  await connection();
   const token = (await cookies()).get(ADMIN_COOKIE)?.value;
   const key = adminKey();
   return key !== null && tokenValid(token, key, Date.now());
@@ -38,7 +44,7 @@ export const unlockLimiter = new AttemptLimiter();
  * counts as one client: on one machine that is the truth, and a header can't buy extra guesses.
  */
 export async function clientId(): Promise<string> {
-  if (process.env.ATLAS_TRUST_PROXY !== "true") return "local";
+  if (!behindProxy()) return "local";
   const h = await headers();
   return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "local").trim().slice(0, 64) || "local";
 }

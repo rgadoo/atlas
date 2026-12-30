@@ -1,4 +1,4 @@
-// Atlas data model: 17 tables in 6 groups.
+// Atlas data model: 24 tables in 7 groups.
 // Rule of thumb: store facts here; scores, flags and activity status are
 // worked out in src/lib/scoring from these facts and are never stored by hand.
 
@@ -159,6 +159,8 @@ model Application {
   signals          Signal[]
   activities       Activity[]
   changes          Change[]
+  facts            FieldValue[]
+  documents        Document[]
 
   @@index([businessAreaId])
   @@map("application")
@@ -530,9 +532,34 @@ model ChangeSet {
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz
   changes   Change[]
+  /// The place this data came from, when known.
+  feedId    String?         @map("feed_id") @db.Uuid
+  feed      DataFeed?       @relation(fields: [feedId], references: [id], onDelete: SetNull)
 
   @@index([source, createdAt(sort: Desc)])
+  @@index([feedId])
   @@map("change_set")
+}
+
+/// A place people's data comes from: a spreadsheet, another system, a colleague. Anyone editing can add one,
+/// of any kind, without code. Automatic connectors are DataSource; this is everything else.
+model DataFeed {
+  id          String      @id @default(uuid()) @db.Uuid
+  name        String      @unique
+  /// "spreadsheet", "system", "person", "document" or "other" (see src/lib/forms/feeds.ts).
+  kind        String      @default("spreadsheet")
+  /// Where the original is: a link or a folder path.
+  location    String      @default("")
+  /// Who to ask about it.
+  contact     String      @default("")
+  /// How often it should be refreshed; null means no schedule.
+  refreshDays Int?        @map("refresh_days")
+  notes       String      @default("")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  changeSets  ChangeSet[]
+
+  @@map("data_feed")
 }
 
 /// One changed field on one app: what it was, what it became, and which change set did it.
@@ -554,11 +581,123 @@ model Change {
   @@map("change")
 }
 
-/// Site-wide settings changed from the Admin page, one row per setting (e.g. "vocabulary").
+/// Site-wide settings changed in Settings, one row per setting (e.g. "vocabulary").
 model Setting {
   key       String   @id
   value     Json     @default("{}")
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("setting")
+}
+
+// ───────────────────────── Added facts, questions, documents ─────────────────────────
+
+enum FieldType {
+  text
+  long_text
+  choice
+  yes_no
+  number
+  date
+  link
+
+  @@map("field_type")
+}
+
+/// A fact someone added about every app (Settings → Fields, or a spreadsheet column), without a code change.
+/// Atlas's built-in facts are described in src/lib/facts/fields.ts; screens treat both the same way.
+model CustomField {
+  id         String       @id @default(uuid()) @db.Uuid
+  /// Used in links, saved questions and the change log as "x.<key>". Never renamed; the label can be.
+  key        String       @unique
+  label      String
+  help       String       @default("")
+  /// The heading it is listed under, e.g. "Security".
+  groupName  String       @default("More facts") @map("group_name")
+  type       FieldType    @default(text)
+  /// The answers a "choice" field offers, in order.
+  options    String[]     @default([])
+  sortOrder  Int          @default(0) @map("sort_order")
+  /// Hidden everywhere, with its values kept.
+  archivedAt DateTime?    @map("archived_at") @db.Timestamptz
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  values     FieldValue[]
+
+  @@map("custom_field")
+}
+
+/// One app's answer for one added field. No row means "Not known".
+model FieldValue {
+  id            String      @id @default(uuid()) @db.Uuid
+  fieldId       String      @map("field_id") @db.Uuid
+  field         CustomField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  /// Always text, in one agreed form per type (see src/lib/facts/values.ts): "Yes", "2026-12-30", "42".
+  value         String
+  /// Where it came from: a file name, or "Screen edit".
+  source        String      @default("")
+  /// The day someone last gave or confirmed it.
+  asOf          DateTime    @map("as_of") @db.Date
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([fieldId, applicationId])
+  @@index([applicationId])
+  @@map("field_value")
+}
+
+/// A question worth asking again: filters, columns, grouping and order, kept as the page's own address.
+model SavedView {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String   @default("")
+  query       String
+  /// Shown on the home page with its current answer.
+  pinned      Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("saved_view")
+}
+
+enum DocumentKind {
+  note
+  evaluation
+  decision
+  reference
+
+  @@map("document_kind")
+}
+
+enum DocumentStatus {
+  draft
+  confirmed
+
+  @@map("document_status")
+}
+
+/// Longer writing in Markdown: notes, repository evaluations, decisions. No app = about the whole portfolio.
+model Document {
+  id            String         @id @default(uuid()) @db.Uuid
+  applicationId String?        @map("application_id") @db.Uuid
+  application   Application?   @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  title         String
+  body          String
+  kind          DocumentKind   @default(note)
+  status        DocumentStatus @default(draft)
+  /// The day the content describes, which can be long before it was added.
+  describesOn   DateTime       @map("describes_on") @db.Date
+  author        String         @default("")
+  /// The uploaded file's path, so a newer copy replaces this one instead of sitting beside it.
+  sourceFile    String?        @map("source_file")
+  /// Set when removed or replaced by a newer copy. Kept, and still readable by its address.
+  archivedAt    DateTime?      @map("archived_at") @db.Timestamptz
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([applicationId])
+  @@index([sourceFile])
+  @@map("document")
 }

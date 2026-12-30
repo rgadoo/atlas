@@ -1,9 +1,12 @@
+import Link from "next/link";
 import { lastSupportDay, supportStatus, type SupportDates } from "@/lib/scoring";
 import { monthYear } from "@/lib/format";
 
 export interface RunwayRow extends SupportDates {
   key: string;
   name: string;
+  /** Where its name links to. */
+  href?: string;
   sub?: string;
   target?: boolean;
   right?: React.ReactNode;
@@ -17,7 +20,8 @@ export function Runway({ rows, today, from, to, labelWidth = 190, rightWidth = 1
   const years = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const stripes = "repeating-linear-gradient(135deg,#d99a2b 0 6px,#6b4a14 6px 12px)";
   return (
-    <div>
+    <div className="overflow-x-auto">
+     <div className="min-w-[640px]">
       <div className="flex text-[11.5px] text-faint">
         <div style={{ width: labelWidth }} className="flex-none" />
         <div className="relative h-5 flex-1 font-mono">
@@ -43,7 +47,7 @@ export function Runway({ rows, today, from, to, labelWidth = 190, rightWidth = 1
           return (
             <div key={r.key} className="flex items-center py-1.5">
               <div style={{ width: labelWidth }} className="flex-none pr-3">
-                <div className="text-[14px] font-medium">{r.name}</div>
+                <div className="text-[14px] font-medium">{r.href ? <Link href={r.href} className="hover:text-accent-ink">{r.name}</Link> : r.name}</div>
                 {r.sub && <div className="truncate text-[12px] text-mute">{r.sub}</div>}
               </div>
               <div className="relative h-7 flex-1 rounded-md bg-well">
@@ -75,6 +79,7 @@ export function Runway({ rows, today, from, to, labelWidth = 190, rightWidth = 1
         </div>
       </div>
       <div className="h-6" />
+     </div>
     </div>
   );
 }

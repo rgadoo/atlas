@@ -25,7 +25,7 @@ export const FIELDS = [
 
 export type FieldKey = (typeof FIELDS)[number]["key"];
 export const FIELD = Object.fromEntries(FIELDS.map((f) => [f.key, f])) as Record<FieldKey, (typeof FIELDS)[number] & { role?: Role; hint?: string }>;
-export const isField = (s: unknown): s is FieldKey => typeof s === "string" && s in FIELD;
+export const isField = (s: unknown): s is FieldKey => typeof s === "string" && Object.hasOwn(FIELD, s);
 
 /** Fields that several columns may feed at once (their cells are combined). */
 export const MULTI_COLUMN: ReadonlySet<FieldKey> = new Set(["stack", "database", "hosting"]);
@@ -103,7 +103,7 @@ export function guessColumns(headers: string[], remembered: Record<string, Field
   const used = new Set<FieldKey>();
   return headers.map((h) => {
     const key = headerKey(h);
-    const f = key in remembered ? remembered[key]! : guessField(h);
+    const f = Object.hasOwn(remembered, key) ? remembered[key]! : guessField(h);
     if (!f) return null;
     if (!MULTI_COLUMN.has(f) && used.has(f)) return null;
     used.add(f);

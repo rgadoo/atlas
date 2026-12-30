@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { isAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { getVocab, LIVE_FLOW } from "@/lib/data";
 import { appHref, plainParams, plural } from "@/lib/format";
@@ -12,7 +13,7 @@ const METHOD_COLOR: Record<string, string> = { rest_api: "var(--color-good)", fi
 
 export default async function IntegrationsPage({ searchParams }: PageProps<"/integrations">) {
   await connection();
-  const v = await getVocab();
+  const [v, admin] = await Promise.all([getVocab(), isAdmin()]);
   const sp = plainParams(await searchParams);
   const focus = sp.focus?.toUpperCase() ?? null;
   const fArea = sp.area?.toUpperCase() ?? "";
@@ -59,7 +60,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
         eyebrow={v.integrations}
         title="How data moves"
         sub={flows.length ? `${flows.length} flows between apps and ${externals} outside systems. Senders on the left, receivers on the right.` : "Which apps send data to which, and how."}
-        right={<AdminEditLink href="/admin/integrations" />}
+        right={<AdminEditLink href="/integrations/new" label="+ Add an integration" />}
       />
       {flows.length > 0 && (
         <FilterBar
@@ -112,10 +113,10 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               })}
             </svg>
           </section>
-          <section className="panel p-5">
+          <section className="panel overflow-x-auto p-5">
             <h2 className="mb-3 text-[17px] font-semibold">{filtering ? "Matching flows" : "All flows"}</h2>
             {!rows.some(hit) && <p className="text-[13.5px] text-mute">No flows match these filters.</p>}
-            <table className="w-full text-left text-[13.5px]">
+            <table className="w-full min-w-[640px] text-left text-[13.5px]">
               <thead className="lbl">
                 <tr className="border-b border-line">
                   <th className="w-[26%] py-2 pr-3 font-normal">From</th>
@@ -124,6 +125,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   <th className="pr-3 font-normal whitespace-nowrap">Frequency</th>
                   <th className="pr-3 font-normal">Data</th>
                   <th className="font-normal whitespace-nowrap">Owner</th>
+                  {admin && <th aria-label="Change" />}
                 </tr>
               </thead>
               <tbody>
@@ -135,6 +137,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                     <td className="pr-3 whitespace-nowrap text-ink-2">{f.frequency || "—"}</td>
                     <td className="pr-3 text-ink-2">{f.dataTags.join(", ") || "—"}</td>
                     <td className="text-ink-2">{f.ownerTeam?.name ?? <span className="text-watch">Unowned</span>}</td>
+                    {admin && <td className="pl-3 text-right"><Link className="link" href={`/integrations/${f.id}`}>Edit</Link></td>}
                   </tr>
                 ))}
               </tbody>

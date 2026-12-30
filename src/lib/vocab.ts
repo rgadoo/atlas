@@ -1,6 +1,6 @@
 /**
  * The site's vocabulary: the handful of words Atlas uses for its main things, which an admin can rename
- * (Admin → Vocabulary), e.g. "Business area" → "Program area". Only the changed words are stored, in the
+ * (Settings → Wording), e.g. "Business area" → "Program area". Only the changed words are stored, in the
  * `setting` table; anything left blank keeps the default below. Plain functions, so tests can run them.
  */
 

@@ -63,6 +63,8 @@ export interface AppSummary {
   rating: Rating;
   flags: Flag[];
   links: { repository: boolean; pipeline: boolean; security: boolean };
+  /** Answers to added fields (Settings → Fields), by field key. A field with no answer is left out. */
+  facts: Record<string, { value: string; asOf: Date; source: string }>;
 }
 
 export function initials(name: string): string {
@@ -165,6 +167,7 @@ export async function loadPortfolio(
         },
         assessments: { orderBy: [{ assessedOn: "desc" }, { createdAt: "desc" }], take: 1 },
         sourceLinks: { where: { status: "linked" } },
+        facts: { where: { field: { archivedAt: null } }, include: { field: { select: { key: true } } } },
       },
     }),
     latestSignals(db),
@@ -284,6 +287,7 @@ export async function loadPortfolio(
         pipeline: linkKinds.has("pipeline"),
         security: linkKinds.has("security_profile"),
       },
+      facts: Object.fromEntries(a.facts.map((f) => [f.field.key, { value: f.value, asOf: f.asOf, source: f.source }])),
     };
   });
 }

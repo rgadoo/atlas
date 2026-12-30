@@ -1,4 +1,9 @@
 import Link from "next/link";
+import { isAdmin } from "@/lib/admin";
+import { prisma } from "@/lib/db";
+import { ActionForm, ConfirmButton } from "@/components/form-kit";
+import { INPUT } from "@/components/fields";
+import { closePositionAction, fillPositionAction, renamePositionAction } from "./actions";
 import { getPortfolio, getPositions, getShell, getVocab } from "@/lib/data";
 import { Avatar, Empty, PageHeader } from "@/components/ui";
 import { AdminEditLink } from "@/components/admin-edit";
@@ -21,7 +26,9 @@ const ROLES = ["business_owner", "dev_manager", "principal_architect", "develope
 
 export default async function PeoplePage({ searchParams }: PageProps<"/people">) {
   const sp = plainParams(await searchParams);
-  const [apps, allPositions, shell, v] = await Promise.all([getPortfolio(), getPositions(), getShell(), getVocab()]);
+  const [apps, allPositions, shell, v, admin] = await Promise.all([getPortfolio(), getPositions(), getShell(), getVocab(), isAdmin()]);
+  // People no app names yet, so someone just added is never lost; and, while editing, those who left.
+  const offApps = await prisma.person.findMany({ where: { OR: [{ assignments: { none: { application: { archivedAt: null } } }, isActive: true }, ...(admin ? [{ isActive: false }] : [])] }, include: { team: true }, orderBy: { fullName: "asc" } });
 
   // Filters: which apps count (area, one app), which roles count, then which people show (team, name).
   const fArea = sp.area?.toUpperCase() ?? "";
@@ -41,6 +48,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
       c.roles.add(p.role);
       cards.set(p.personId!, c);
     }
+  const pickable = admin && allPositions.length ? await prisma.person.findMany({ where: { isActive: true }, select: { id: true, fullName: true }, orderBy: { fullName: "asc" } }) : [];
   const everyone = new Set(apps.flatMap((a) => a.people.filter((p) => !p.open).map((p) => p.personId))).size;
   const all = [...cards.values()]
     .filter((c) => (!fTeam || c.team === fTeam) && (!q || c.name.toLowerCase().includes(q) || (c.title ?? "").toLowerCase().includes(q)))
@@ -90,7 +98,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
         <div className="flex items-center gap-3">
           <Avatar name={c.name} initials={c.initials} size={40} />
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold">{c.name}</div>
+            <Link href={`/people/${c.id}`} className="block truncate text-[15px] font-semibold hover:text-accent-ink">{c.name}</Link>
             <div className="truncate text-[12.5px] text-mute">{[c.title, c.team].filter(Boolean).join(" · ")}</div>
           </div>
           <div className="text-right"><div className="text-[20px] leading-none font-semibold">{c.apps.length}</div><div className="text-[11px] text-faint">apps</div></div>
@@ -112,7 +120,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
 
   return (
     <div>
-      <PageHeader eyebrow={v.people} title={`${v.people} & staffing`} sub="Who keeps each app running, and where the coverage is thin." right={<AdminEditLink href="/admin/people" />} />
+      <PageHeader eyebrow={v.people} title={`${v.people} & staffing`} sub="Who keeps each app running, and where the coverage is thin." right={<AdminEditLink href="/people/new" label="+ Add a person" />} />
       <FilterBar
         params={sp}
         search={{ key: "q", placeholder: "Find a person or job title", value: sp.q ?? "" }}
@@ -132,8 +140,8 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
         {withPeople > 0 && <Link href={appsHref("no-architect")} className="panel p-4"><div className="lbl">No architect named</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">of {plural(scoped.length, "app")}</div></Link>}
       </div>
 
-      {all.length === 0 && filtered && <Empty>Nobody matches these filters.</Empty>}
-      {all.length === 0 && !filtered && <Empty>No people recorded yet. Owner, manager, architect and developer columns in your sheet fill this page in.</Empty>}
+      {all.length === 0 && filtered && <Empty>Nobody on an app matches these filters.</Empty>}
+      {all.length === 0 && !filtered && <Empty>Nobody is on an app yet. Add people on an app’s People tab, or upload a sheet with owner, manager and developer columns.</Empty>}
       <div className={`grid grid-cols-1 gap-5 ${positions.length ? "xl:grid-cols-[1fr_380px]" : ""}`}>
         <div className="flex flex-col gap-6">
           {builders.length > 0 && (
@@ -148,9 +156,21 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
               <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">{leaders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
             </section>
           )}
+          {([["Not on an app yet", true], ["No longer here", false]] as const).map(([title, here]) => {
+            // They have no app or role, so those filters leave them out; a name or team can still find them.
+            const list = offApps.filter((p) => p.isActive === here && !fArea && !fApp && !fRole && (!fTeam || p.team?.name === fTeam) && (!q || `${p.fullName}\n${p.jobTitle ?? ""}`.toLowerCase().includes(q)));
+            return list.length > 0 && (
+              <section key={title}>
+                <h2 className="mb-3 text-[17px] font-semibold">{title} <span className="text-[13px] font-normal text-mute">{list.length}</span></h2>
+                <div className="flex flex-wrap gap-2">
+                  {list.map((p) => <Link key={p.id} href={`/people/${p.id}`} className="chip px-3 py-1.5 text-[13px] hover:border-faint">{p.fullName}{p.jobTitle ? <span className="text-faint">{p.jobTitle}</span> : null}</Link>)}
+                </div>
+              </section>
+            );
+          })}
           {all.length > 0 && builders.length === 0 && (
             <p className="rounded-[14px] border border-dashed border-line-2 p-4 text-[13.5px] text-mute">
-              No developers recorded yet. Add a Developers column to your sheet to see who carries the most apps and where one person is the only one who knows an app.
+              No developers recorded yet. Add them on each app’s People tab, or with a Developers column in your sheet, to see who carries the most apps and where one person is the only one who knows an app.
             </p>
           )}
         </div>
@@ -179,6 +199,25 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
                       </span>
                     ))}
                   </div>
+                  {admin && (
+                    <details className="mt-2 text-[13px]">
+                      <summary className="link inline-block cursor-pointer list-none">Fill, rename or close</summary>
+                      <div className="mt-3 flex flex-col gap-3">
+                        <ActionForm action={fillPositionAction} submit="Filled" submitClass="btn" saved="Filled." className="flex gap-2 [&>div]:mt-0">
+                          <input type="hidden" name="id" value={p.id} />
+                          <select name="personId" required defaultValue="" aria-label={`Who filled ${p.title}`} className={`${INPUT} min-w-0 py-1.5 text-[13.5px]`}>
+                            <option value="" disabled>Who filled it…</option>
+                            {pickable.map((x) => <option key={x.id} value={x.id}>{x.fullName}</option>)}
+                          </select>
+                        </ActionForm>
+                        <ActionForm action={renamePositionAction} submit="Rename" submitClass="btn" className="flex gap-2 [&>div]:mt-0">
+                          <input type="hidden" name="id" value={p.id} />
+                          <input name="title" defaultValue={p.title} maxLength={120} required aria-label="Position title" className={`${INPUT} min-w-0 py-1.5 text-[13.5px]`} />
+                        </ActionForm>
+                        <ConfirmButton action={closePositionAction} fields={{ id: p.id }} label="Close it, it won’t be filled" confirm={`Close the ${p.title} position? It comes off ${plural(p.assignments.length, "app")}.`} />
+                      </div>
+                    </details>
+                  )}
                 </div>
               );
             })}

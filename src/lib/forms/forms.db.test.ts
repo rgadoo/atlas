@@ -17,7 +17,7 @@ describe.skipIf(!url)("admin forms", () => {
   let ops: string;
 
   const history = async (applicationId: string) =>
-    (await db.change.findMany({ where: { applicationId }, orderBy: { createdAt: "asc" } })).map((c) => [c.field, c.oldValue, c.newValue]);
+    (await db.change.findMany({ where: { applicationId }, orderBy: [{ createdAt: "asc" }, { field: "asc" }] })).map((c) => [c.field, c.oldValue, c.newValue]);
   const ok = <T,>(r: { error: string } | T): T => {
     if (r && typeof r === "object" && "error" in r && typeof r.error === "string") throw new Error(r.error);
     return r as T;
@@ -32,7 +32,7 @@ describe.skipIf(!url)("admin forms", () => {
 
   beforeEach(async () => {
     await db.$executeRawUnsafe(
-      `TRUNCATE TABLE signal, source_link, data_source, activity, change, change_set, note, assessment, integration, external_system, application_technology, technology, assignment, position, application, person, team, business_area RESTART IDENTITY CASCADE`,
+      `TRUNCATE TABLE signal, source_link, data_source, activity, change, change_set, note, assessment, integration, external_system, application_technology, technology, field_value, custom_field, saved_view, document, assignment, position, application, person, team, business_area RESTART IDENTITY CASCADE`,
     );
     fin = (await db.businessArea.create({ data: { name: "Finance", code: "FIN" } })).id;
     ops = (await db.businessArea.create({ data: { name: "Operations", code: "OPS" } })).id;

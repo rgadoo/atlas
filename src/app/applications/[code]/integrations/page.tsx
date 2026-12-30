@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isAdmin } from "@/lib/admin";
 import { getAppDetail } from "@/lib/data";
 import { appHref } from "@/lib/format";
 import { Panel } from "@/components/ui";
@@ -8,7 +9,7 @@ const METHOD: Record<string, string> = { rest_api: "REST API", file: "File", sft
 
 export default async function AppIntegrationsPage({ params }: PageProps<"/applications/[code]/integrations">) {
   const { code } = await params;
-  const detail = await getAppDetail(code);
+  const [detail, admin] = await Promise.all([getAppDetail(code), isAdmin()]);
   if (!detail) notFound();
   const { app, integrations } = detail;
 
@@ -41,6 +42,7 @@ export default async function AppIntegrationsPage({ params }: PageProps<"/applic
               <ul className="-mt-1">
                 {list.map((f) => (
                   <li key={f.id} className="border-b border-line py-2.5 last:border-0">
+                    {admin && <Link className="link float-right ml-3 text-[13px]" href={`/integrations/${f.id}?back=${encodeURIComponent(appHref(app.code, "/integrations"))}`}>Edit</Link>}
                     <div className="text-[14px] font-medium">
                       {f.otherCode ? <Link href={appHref(f.otherCode)} className="hover:text-accent-ink">{f.other}</Link> : f.other}
                     </div>

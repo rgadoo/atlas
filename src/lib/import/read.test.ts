@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findHeaderRow, readUpload, unzippedSize } from "./read";
+import { findHeaderRow, readPasted, readUpload, unzippedSize } from "./read";
 
 /** A zip holding one entry that claims to unpack to `size` bytes (contents aren't needed). */
 function zipClaiming(size: number) {
@@ -35,5 +35,13 @@ describe("reading uploads", () => {
     const [sheet] = await readUpload(file);
     expect(sheet!.rows).toEqual([["App inventory", ""], ["App Name", "Tier"], ["Billing Hub (BHB)", "1"]]);
     expect(findHeaderRow(sheet!.rows)).toBe(1);
+  });
+
+  it("reads rows copied out of a spreadsheet, commas and line breaks in cells included", () => {
+    const [sheet] = readPasted('App name\tNotes\r\nBilling Hub\t"Two\nlines, one cell"\r\n');
+    expect(sheet!.rows).toHaveLength(2);
+    expect(sheet!.rows[1]![0]).toBe("Billing Hub");
+    expect(sheet!.rows[1]![1]).toContain("lines, one cell");
+    expect(() => readPasted("just one line")).toThrow("at least two rows");
   });
 });

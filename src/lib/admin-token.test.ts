@@ -11,6 +11,9 @@ describe("keyStatus", () => {
     expect(keyStatus("   ")).toBe("missing");
     expect(keyStatus("abc")).toBe("short");
     expect(keyStatus("abcd")).toBe("ok");
+    // Where other machines can reach Atlas, a short key could be guessed.
+    expect(keyStatus("abcd", true)).toBe("short");
+    expect(keyStatus("a-key-of-16-char", true)).toBe("ok");
     expect(keyStatus(KEY)).toBe("ok");
   });
 });
@@ -86,7 +89,7 @@ describe("safeNext", () => {
   });
 
   it("never sends anyone to another site", () => {
-    for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "evil", "", undefined, ["/import"], "/a b"]) {
+    for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "evil", "", undefined, ["/import"], "/a b", "/.//evil.example", "/x/..//evil.example", "/%2e//evil.example", "/\t/evil.example"]) {
       expect(safeNext(bad)).toBe("/admin");
     }
   });

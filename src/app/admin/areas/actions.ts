@@ -6,8 +6,9 @@ import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/admin";
 import { formObject, uuid } from "@/lib/forms/common";
 import { deleteArea, saveArea } from "@/lib/forms/catalog";
+import { backFrom, withNotice } from "@/lib/notice";
 import type { FormState } from "@/components/form-kit";
-import { done, failed, LOCKED } from "../form-state";
+import { failed, LOCKED } from "../form-state";
 
 export async function saveAreaAction(s: FormState, fd: FormData): Promise<FormState> {
   if (!(await isAdmin())) return failed(s, LOCKED);
@@ -15,8 +16,7 @@ export async function saveAreaAction(s: FormState, fd: FormData): Promise<FormSt
   const r = await saveArea(prisma, id, formObject(fd));
   if (r.error !== undefined) return failed(s, r.error);
   revalidatePath("/", "layout");
-  if (!id) redirect("/admin/areas?added=1");
-  return done(s);
+  redirect(withNotice(backFrom(fd, "/admin/areas"), id ? "1" : "added"));
 }
 
 export async function deleteAreaAction(s: FormState, fd: FormData): Promise<FormState> {
@@ -24,5 +24,5 @@ export async function deleteAreaAction(s: FormState, fd: FormData): Promise<Form
   const r = await deleteArea(prisma, String(fd.get("id") ?? ""));
   if (r.error !== undefined) return failed(s, r.error);
   revalidatePath("/", "layout");
-  redirect("/admin/areas");
+  redirect(withNotice("/admin/areas", "removed"));
 }

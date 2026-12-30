@@ -1,3 +1,4 @@
+import { Fresh } from "@/components/fresh";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
@@ -5,7 +6,7 @@ import { readVocab, type Vocab } from "@/lib/vocab";
 import { AdminHeader } from "../admin-ui";
 import { VocabForm } from "./vocab-form";
 
-/** Admin → Vocabulary: rename the words Atlas uses for its main things. */
+/** Settings → Wording: rename the words Atlas uses for its main things. */
 export default async function VocabularyPage() {
   await connection();
   await requireAdmin("/admin/vocabulary");
@@ -17,8 +18,8 @@ export default async function VocabularyPage() {
 
   return (
     <div className="max-w-[880px]">
-      <AdminHeader title="Vocabulary" sub="Use your organisation's words for the menus, titles and labels. Saved in the database, so the code stays the same." />
-      <VocabForm current={current} />
+      <AdminHeader title="Wording" sub="Use your organisation's words for the menus, titles and labels. " />
+      <Fresh><VocabForm current={current} /></Fresh>
     </div>
   );
 }

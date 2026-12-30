@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { M } from "@/lib/metrics";
 import { loadPortfolio } from "@/lib/portfolio";
 import { readVocab, type Vocab } from "@/lib/vocab";
+import { factFields, factRow } from "@/lib/facts/fields";
 
 /** Integrations whose app ends (if any) are not archived: archived apps have no page to link to. */
 export const LIVE_FLOW = {
@@ -34,11 +35,47 @@ export const getToday = cache(async () => {
 
 export const getPortfolio = cache(async () => loadPortfolio(prisma, await getToday()));
 
-/** The site's words (Admin → Vocabulary), read once per request. */
+/** The site's words (Settings → Wording), read once per request. */
 export const getVocab = cache(async (): Promise<Vocab> => {
   await connection();
   const row = await prisma.setting.findUnique({ where: { key: "vocabulary" } });
   return readVocab(row?.value);
+});
+
+/** The fields people added, in the order they are listed. Archived ones are left out. */
+export const getCustomFields = cache(async () => {
+  await connection();
+  return prisma.customField.findMany({ where: { archivedAt: null }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }] });
+});
+
+/** Every fact about every app, and what each fact is: what questions are asked of (src/lib/facts). */
+export const getFacts = cache(async () => {
+  const [apps, today, v, custom, flows, docs] = await Promise.all([
+    getPortfolio(),
+    getToday(),
+    getVocab(),
+    getCustomFields(),
+    prisma.integration.findMany({
+      where: LIVE_FLOW,
+      select: { fromApplicationId: true, toApplicationId: true, fromApplication: { select: { name: true } }, toApplication: { select: { name: true } }, fromExternal: { select: { name: true } }, toExternal: { select: { name: true } } },
+    }),
+    prisma.document.groupBy({ by: ["applicationId"], where: { archivedAt: null, applicationId: { not: null } }, _count: { _all: true } }),
+  ]);
+  const connected = new Map<string, string[]>();
+  const link = (id: string | null, name: string | undefined) => {
+    if (id && name) connected.set(id, [...(connected.get(id) ?? []), name]);
+  };
+  for (const f of flows) {
+    link(f.fromApplicationId, f.toApplication?.name ?? f.toExternal?.name);
+    link(f.toApplicationId, f.fromApplication?.name ?? f.fromExternal?.name);
+  }
+  const documents = new Map(docs.map((d) => [d.applicationId!, d._count._all]));
+  return { fields: factFields(v, custom), rows: apps.map((a) => factRow(a, { today, connected, documents })) };
+});
+
+export const getSavedViews = cache(async () => {
+  await connection();
+  return prisma.savedView.findMany({ orderBy: [{ pinned: "desc" }, { name: "asc" }] });
 });
 
 export const getShell = cache(async () => {
@@ -115,7 +152,7 @@ export const getAppDetail = cache(async (code: string) => {
   const app = apps.find((a) => a.code.toUpperCase() === key);
   if (!app) return null;
   const today = await getToday();
-  const [integrations, notes, latest, links, scoreHistory] = await Promise.all([
+  const [integrations, notes, latest, links, scoreHistory, documents] = await Promise.all([
     prisma.integration.findMany({
       where: { AND: [{ OR: [{ fromApplicationId: app.id }, { toApplicationId: app.id }] }, LIVE_FLOW] },
       include: { fromApplication: true, toApplication: true, fromExternal: true, toExternal: true, ownerTeam: true },
@@ -131,13 +168,14 @@ export const getAppDetail = cache(async (code: string) => {
       where: { applicationId: app.id, metric: "atlas.score", valueNum: { not: null }, capturedAt: { gte: new Date(today.getTime() - 84 * 86_400_000) } },
       orderBy: { capturedAt: "asc" },
     }),
+    prisma.document.findMany({ where: { applicationId: app.id, archivedAt: null }, orderBy: [{ describesOn: "desc" }, { createdAt: "desc" }], omit: { body: true } }),
   ]);
   const signals = new Map<string, SignalRow>(
     latest.map((r) => [r.metric, { metric: r.metric, valueNum: r.value_num, valueText: r.value_text, status: r.status, detail: r.detail, capturedAt: r.captured_at, source: r.kind }]),
   );
   // Same rule on every app tab: a failed security policy or a failing build puts a dot on Pulse 360.
   const pulseAlert = signals.get(M.veracodePolicy)?.status === "risk" || signals.get(M.lastBuild)?.status === "risk";
-  return { app, integrations, notes, signals, links, scoreHistory, pulseAlert };
+  return { app, integrations, notes, documents, signals, links, scoreHistory, pulseAlert };
 });
 
 export const getPositions = cache(async () => {

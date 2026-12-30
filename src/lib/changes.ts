@@ -35,6 +35,8 @@ export const FIELD_LABEL: Record<string, string> = {
   sourcing: "Built by",
   archived: "Archived",
   stack: "Stack",
+  target: "Moving to",
+  data_tags: "Data it holds",
   ...Object.fromEntries(ROLES.map((r) => [`role.${r}`, ROLE_LABEL[r] ?? r])),
   ...Object.fromEntries(LINKS.map((l) => [`link.${l.kind}`, l.label])),
 };
@@ -51,11 +53,13 @@ export async function readAppFields(db: Db | Tx, appIds: string[]): Promise<Map<
     include: {
       businessArea: { select: { name: true } },
       assignments: { include: { person: { select: { fullName: true } }, position: { select: { title: true, status: true } } } },
-      stack: { where: { status: "current" }, include: { technology: { select: { name: true } } } },
+      stack: { include: { technology: { select: { name: true } } } },
       sourceLinks: { where: { status: "linked" } },
+      facts: { include: { field: { select: { key: true } } } },
     },
   });
   for (const a of apps) {
+    const names = (status: string) => a.stack.filter((s) => s.status === status).map((s) => s.technology.name).sort((x, y) => x.localeCompare(y));
     const f: AppFields = {
       code: a.code,
       name: a.name,
@@ -65,7 +69,9 @@ export async function readAppFields(db: Db | Tx, appIds: string[]): Promise<Map<
       lifecycle: a.lifecycle,
       sourcing: a.sourcing,
       archived: a.archivedAt !== null,
-      stack: list(a.stack.map((s) => s.technology.name).sort((x, y) => x.localeCompare(y))),
+      stack: list(names("current")),
+      target: list(names("target")),
+      data_tags: list([...a.dataTags].sort((x, y) => x.localeCompare(y))),
     };
     for (const role of ROLES) {
       const entries = a.assignments
@@ -79,6 +85,7 @@ export async function readAppFields(db: Db | Tx, appIds: string[]): Promise<Map<
       f[`role.${role}`] = list(entries.map((e) => e.who));
     }
     for (const l of LINKS) f[`link.${l.kind}`] = primaryLink(a.sourceLinks, l.kind)?.externalRef ?? null;
+    for (const x of a.facts) f[`x.${x.field.key}`] = x.value;
     out.set(a.id, f);
   }
   return out;
@@ -94,7 +101,8 @@ export function diffFields(before: Map<string, AppFields>, after: Map<string, Ap
   const changes: FieldChange[] = [];
   for (const [applicationId, now] of after) {
     const was = before.get(applicationId);
-    for (const field of Object.keys(FIELD_LABEL)) {
+    // The built-in fields, then any added field either reading has ("x.<key>").
+    for (const field of new Set([...Object.keys(FIELD_LABEL), ...Object.keys(was ?? {}), ...Object.keys(now)])) {
       const oldValue = was ? (was[field] ?? null) : field === "archived" ? false : null;
       const newValue = now[field] ?? null;
       if (!same(oldValue, newValue)) changes.push({ applicationId, field, oldValue: was ? oldValue : null, newValue });
@@ -113,25 +121,45 @@ export async function saveChanges(tx: Tx, changeSetId: string, changes: FieldCha
   });
 }
 
+type Note = Prisma.ActivityUncheckedCreateInput;
+
 /**
  * A save made on screen: runs `write` in one transaction and records what it changed on these apps as
- * one applied change set. Nothing is recorded when nothing changed.
+ * one applied change set. Nothing is recorded when nothing changed. `note` says what the activity feed
+ * shows; it is saved with the change, so the two can't disagree.
+ *
+ * The apps are held until the save is done, so two people saving the same app go one after the other.
  */
-export async function screenChange<T>(db: Db, appIds: string[], write: (tx: Tx) => Promise<T>, actor = "Screen edit"): Promise<{ result: T; changes: FieldChange[] }> {
-  return db.$transaction(async (tx) => {
-    const before = await readAppFields(tx, appIds);
-    const result = await write(tx);
-    const changes = diffFields(before, await readAppFields(tx, appIds));
-    if (changes.length) {
-      const set = await tx.changeSet.create({ data: { source: "screen", actor, status: "applied", appliedAt: new Date() } });
-      await saveChanges(tx, set.id, changes);
-    }
-    return { result, changes };
-  });
+export async function screenChange<T>(
+  db: Db,
+  appIds: string[],
+  write: (tx: Tx) => Promise<T>,
+  { actor = "Screen edit", feedId = null, note }: { actor?: string; feedId?: string | null; note?: (changes: FieldChange[], result: T) => Note | Note[] | null } = {},
+): Promise<{ result: T; changes: FieldChange[] }> {
+  return db.$transaction(
+    async (tx) => {
+      const ids = [...new Set(appIds)];
+      // Always in the same order, so two saves of several apps can't block each other.
+      if (ids.length) await tx.$queryRaw`SELECT "id" FROM "application" WHERE "id" = ANY(${ids}::uuid[]) ORDER BY "id" FOR UPDATE`;
+      const before = await readAppFields(tx, ids);
+      const result = await write(tx);
+      const changes = diffFields(before, await readAppFields(tx, ids));
+      if (changes.length) {
+        const set = await tx.changeSet.create({ data: { source: "screen", actor, status: "applied", appliedAt: new Date(), feedId } });
+        await saveChanges(tx, set.id, changes);
+      }
+      const said = [note?.(changes, result) ?? []].flat();
+      if (said.length) await tx.activity.createMany({ data: said });
+      return { result, changes };
+    },
+    // One fact typed for every app takes longer than the usual five seconds allow.
+    { timeout: 60_000, maxWait: 10_000 },
+  );
 }
 
-/** A field's name in the site's words (Admin → Vocabulary). */
-export function fieldLabel(field: string, v: Vocab): string {
+/** A field's name in the site's words (Settings → Wording). */
+export function fieldLabel(field: string, v: Vocab, added: ReadonlyMap<string, string> = new Map()): string {
+  if (field.startsWith("x.")) return added.get(field.slice(2)) ?? field.slice(2).replace(/_/g, " ");
   if (field === "business_area") return v.businessArea;
   if (field.startsWith("role.")) return roleLabel(v, field.slice(5));
   return FIELD_LABEL[field] ?? field;

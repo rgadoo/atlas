@@ -9,7 +9,7 @@ export function UnlockForm({ next }: { next: string }) {
     <form action={action} className="mt-6 flex flex-col gap-3">
       <input type="hidden" name="next" value={next} />
       <label htmlFor="admin-key" className="lbl">
-        Admin key
+        Editing key
       </label>
       <input
         id="admin-key"
@@ -30,7 +30,7 @@ export function UnlockForm({ next }: { next: string }) {
         </p>
       )}
       <button disabled={pending} className="btn btn-pri mt-1 justify-center py-2.5 disabled:opacity-60">
-        {pending ? "Checking…" : "Unlock"}
+        {pending ? "Checking…" : "Turn on editing"}
       </button>
     </form>
   );

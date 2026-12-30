@@ -1,18 +1,13 @@
+import { Fresh } from "@/components/fresh";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { getShell, getToday } from "@/lib/data";
-import { ago } from "@/lib/format";
-import { PageHeader } from "@/components/ui";
+import { ago, firstParam } from "@/lib/format";
+import { uuid } from "@/lib/forms/common";
+import { FormHeader } from "@/components/form-header";
 import { UploadForm } from "./upload-form";
-
-const STEPS = [
-  { n: 1, title: "Upload", body: "Drop the inventory spreadsheet (.xlsx or .csv). It's kept as a draft; Atlas doesn't change yet." },
-  { n: 2, title: "Match columns", body: "Atlas guesses which column is the app name, owner, stack and so on, and remembers your fixes for next time." },
-  { n: 3, title: "Answer questions", body: "Names that look like someone already in Atlas, and technology it doesn't know, are asked about once." },
-  { n: 4, title: "Review & apply", body: "See every change, app by app, then apply it in one go. Nothing is deleted, and each import is kept." },
-];
 
 const RULES = [
   ["Billing Hub (BHB)", "Name Billing Hub, code BHB"],
@@ -27,18 +22,21 @@ const RULES = [
 const STATUS = { draft: "chip chip-warn", applied: "chip chip-ok", discarded: "chip", undone: "chip" } as const;
 const STATUS_LABEL = { draft: "Draft", applied: "Applied", discarded: "Discarded", undone: "Undone" } as const;
 
-export default async function ImportPage() {
+export default async function ImportPage({ searchParams }: PageProps<"/import">) {
   await connection();
-  await requireAdmin("/import");
-  const [runs, shell, today] = await Promise.all([
+  const asked = uuid(firstParam((await searchParams).source));
+  await requireAdmin(asked ? `/import?source=${asked}` : "/import");
+  const [runs, shell, today, feeds] = await Promise.all([
     prisma.changeSet.findMany({ where: { source: "import" }, orderBy: { createdAt: "desc" }, take: 12, select: { id: true, fileName: true, status: true, createdAt: true, appliedAt: true, counts: true } }),
     getShell(),
     getToday(),
+    prisma.dataFeed.findMany({ where: { kind: "spreadsheet" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
+  const source = feeds.find((f) => f.id === asked) ?? null;
 
   return (
-    <div>
-      <PageHeader eyebrow="Import" title="Bring in your inventory" sub="Load the app spreadsheet you already have. Atlas cleans it up and shows every change before saving." />
+    <div className="max-w-[980px]">
+      <FormHeader in={{ href: "/data", label: "Add data" }} title={source ? <>A newer copy of <span className="inline-block first-letter:uppercase">{source.name}</span></> : "Bring in a spreadsheet"} sub="Any sheet with one row per app. Next you check what each column is and every change it makes. Nothing is ever deleted." />
 
       {shell.isSample && (
         <div className="mb-5 rounded-[14px] border border-warn-line bg-warn-bg p-4 text-[13.5px] text-warn-ink">
@@ -50,20 +48,10 @@ export default async function ImportPage() {
         </div>
       )}
 
-      <div className="mb-5 grid grid-cols-4 gap-3">
-        {STEPS.map((s) => (
-          <div key={s.n} className="panel p-4">
-            <span className="flex size-7 items-center justify-center rounded-full bg-raise font-mono text-[12px] text-accent-ink">{s.n}</span>
-            <div className="mt-3 text-[15px] font-semibold">{s.title}</div>
-            <p className="mt-1 text-[13px] leading-snug text-mute">{s.body}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-[1fr_420px] gap-5">
+      <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-5">
           <section className="panel p-5">
-            <UploadForm />
+            <Fresh><UploadForm key={source?.id ?? ""} sources={feeds} chosen={source?.id ?? ""} /></Fresh>
           </section>
 
           <section className="panel p-5">
@@ -92,8 +80,9 @@ export default async function ImportPage() {
           </section>
         </div>
 
-        <section className="panel self-start p-5">
-          <h2 className="mb-3 text-[17px] font-semibold">How messy cells are read</h2>
+        <details className="panel p-5">
+          <summary className="cursor-pointer text-[15px] font-semibold">How messy cells are read</summary>
+          <div className="mt-3">
           <table className="w-full text-[13.5px]">
             <tbody>
               {RULES.map(([a, b]) => (
@@ -107,7 +96,8 @@ export default async function ImportPage() {
           <p className="mt-4 text-[13px] leading-relaxed text-mute">
             Apps are matched by code first, then by name. Only columns in the file change anything, and apps missing from the file are listed, never deleted.
           </p>
-        </section>
+          </div>
+        </details>
       </div>
     </div>
   );

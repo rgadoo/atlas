@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { attempt, day, dayValue, FormError, tags, text, ticked, uuid } from "./common";
+import { Prisma } from "@/generated/prisma/client";
+import { assertUnmoved, attempt, day, dayValue, FormError, tags, text, ticked, uuid } from "./common";
 
 describe("reading form boxes", () => {
   it("trims text and checks length, emptiness and odd characters", () => {
@@ -34,5 +35,15 @@ describe("reading form boxes", () => {
   it("turns a FormError into a message and lets other errors through", async () => {
     expect(await attempt(async () => { throw new FormError("Nope."); })).toEqual({ error: "Nope." });
     await expect(attempt(async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+  });
+
+  it("explains a save that met somebody else's, and refuses one made from an old page", async () => {
+    const met = (code: string) => attempt(async () => { throw new Prisma.PrismaClientKnownRequestError("x", { code, clientVersion: "7" }); });
+    expect((await met("P2025")).error).toContain("at the same moment");
+    expect((await met("P2003")).error).toContain("at the same moment");
+    expect((await met("P2028")).error).toContain("nothing was saved");
+    await expect(met("P1001")).rejects.toThrow();
+    expect(() => assertUnmoved("old", "new")).toThrow("Someone else changed this");
+    expect(() => assertUnmoved(undefined, "new")).not.toThrow();
   });
 });

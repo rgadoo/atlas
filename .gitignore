@@ -49,3 +49,7 @@ next-env.d.ts
 *.xlsm
 *.xls
 *.csv
+
+# Real reports and database backups never belong in the public repository.
+/private/
+*.dump

@@ -17,10 +17,10 @@ export function AppTabs({ base, tabs }: { base: string; tabs: AppTab[] }) {
   const path = usePathname().toLowerCase();
   const b = base.toLowerCase();
   const here = path.startsWith(b) ? path.slice(b.length).replace(/\/$/, "") : "";
-  // Old links to /history land on Notes & history.
+  // Old links to /history land on Documents & history.
   const active = here === "/history" ? "/notes" : here;
   return (
-    <nav aria-label="Application sections" className="mb-5 flex flex-wrap gap-1 border-b border-line">
+    <nav aria-label="Application sections" className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
       {tabs.map((t) => {
         const on = t.sub === active;
         return (
@@ -29,7 +29,7 @@ export function AppTabs({ base, tabs }: { base: string; tabs: AppTab[] }) {
             href={`${base}${t.sub}`}
             scroll={false}
             aria-current={on ? "page" : undefined}
-            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[14.5px] ${on ? "border-accent font-semibold text-ink" : "border-transparent text-mute hover:text-ink"}`}
+            className={`flex flex-none items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[14.5px] ${on ? "border-accent font-semibold text-ink" : "border-transparent text-mute hover:text-ink"}`}
           >
             {t.label}
             {t.dot && <span className="dot bg-critical" aria-label="needs attention" />}

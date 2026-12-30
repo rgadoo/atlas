@@ -11,6 +11,7 @@ import { createPrisma } from "../src/lib/db";
 import { M, READINESS, readinessMetric } from "../src/lib/metrics";
 import { loadPortfolio } from "../src/lib/portfolio";
 import { TECH, techRow } from "./catalog";
+import { databaseState } from "./seed-guard";
 
 const db = createPrisma();
 const today = new Date();
@@ -224,54 +225,21 @@ async function wipe() {
     RESTART IDENTITY CASCADE`);
 }
 
-/**
- * What the database holds, so the seed never wipes real data:
- * - empty: nothing in it
- * - sample: a finished sample load (marker on the "manual" data source)
- * - partial-sample: nothing but sample records, and no finished marker (an interrupted
- *   load, or a sample loaded before the marker existed)
- * - real: any record that is not one of the sample's own
- */
-async function databaseState(): Promise<"empty" | "sample" | "partial-sample" | "real"> {
-  const sampleApps = Object.values(APPS).flat().map((a) => a[0]);
-  const sampleAreas = AREAS.map((a) => a.code);
-  const sampleTeams = TEAMS.map((t) => t.name);
-  const sampleTech = TECH.map((t) => t.name);
-  const sampleExternal = EXTERNAL.map((x) => x.name);
-  const counts = await Promise.all([
-    db.application.count(),
-    db.person.count(),
-    db.businessArea.count(),
-    db.team.count(),
-    db.technology.count(),
-    db.externalSystem.count(),
-    db.dataSource.count(),
-    db.position.count(),
-    db.changeSet.count({ where: { source: "import" } }),
-  ]);
-  if (counts.every((n) => n === 0)) return "empty";
-  const foreign = await Promise.all([
-    db.application.count({ where: { code: { notIn: sampleApps } } }),
-    db.person.count({ where: { OR: [{ email: null }, { NOT: { email: { endsWith: "@example.org" } } }] } }),
-    db.businessArea.count({ where: { code: { notIn: sampleAreas } } }),
-    db.team.count({ where: { name: { notIn: sampleTeams } } }),
-    db.technology.count({ where: { name: { notIn: sampleTech } } }),
-    db.externalSystem.count({ where: { name: { notIn: sampleExternal } } }),
-    db.changeSet.count({ where: { source: "import" } }),
-  ]);
-  if (foreign.some((n) => n > 0)) return "real";
-  const manual = await db.dataSource.findUnique({ where: { kind: "manual" } });
-  return (manual?.settings as { sample?: string } | null)?.sample === "complete" ? "sample" : "partial-sample";
-}
-
 async function main() {
   const startup = process.argv.includes("--if-empty");
-  const state = await databaseState();
+  const state = await databaseState(db, {
+    apps: Object.values(APPS).flat().map((a) => a[0]),
+    areas: AREAS.map((a) => a.code),
+    teams: TEAMS.map((t) => t.name),
+    technologies: TECH.map((t) => t.name),
+    externals: EXTERNAL.map((x) => x.name),
+    positions: OPEN_POSITIONS.map((p) => p.title),
+  });
   if (state === "real") {
     console.log(
       startup
         ? "Sample data skipped: the database holds real data."
-        : "Refusing to load sample data: the database holds records that are not sample data, and loading would delete them.\n" +
+        : "Refusing to load sample data: the database holds things people added (apps, documents, facts, or changes made on screen), and loading would delete them.\n" +
             "To start over on purpose, run `npx prisma migrate reset` (it asks before deleting everything).",
     );
     if (!startup) process.exitCode = 1;

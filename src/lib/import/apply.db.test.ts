@@ -36,7 +36,7 @@ describe.skipIf(!url)("applying imports", () => {
   beforeAll(async () => {
     assertEdgeDatabase(url!);
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-    await db.$executeRawUnsafe(`TRUNCATE TABLE signal, source_link, data_source, activity, change, change_set, note, assessment, integration, external_system, application_technology, technology, assignment, position, application, person, team, business_area RESTART IDENTITY CASCADE`);
+    await db.$executeRawUnsafe(`TRUNCATE TABLE signal, source_link, data_source, activity, change, change_set, note, assessment, integration, external_system, application_technology, technology, field_value, custom_field, saved_view, document, assignment, position, application, person, team, business_area RESTART IDENTITY CASCADE`);
     await loadCatalog(db);
   }, 30_000);
   afterAll(async () => db?.$disconnect());

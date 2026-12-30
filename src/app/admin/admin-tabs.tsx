@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 export function AdminTabs({ items }: { items: { href: string; label: string }[] }) {
   const path = usePathname();
   return (
-    <nav aria-label="Admin sections" className="mb-6 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)] [scrollbar-width:none]">
+    <nav aria-label="Settings sections" className="mb-6 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)] [scrollbar-width:none]">
       {items.map((t) => {
         const on = t.href === "/admin" ? path === "/admin" : path === t.href || path.startsWith(`${t.href}/`);
         return (

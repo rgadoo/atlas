@@ -4,6 +4,8 @@ import { isAdmin } from "@/lib/admin";
 import { getAppDetail, getToday, getVocab } from "@/lib/data";
 import { appHref } from "@/lib/format";
 import { appSupport, SUPPORT_BAND } from "@/lib/coverage";
+import { AppEditButton } from "@/components/app-edit-button";
+import { lower } from "@/lib/vocab";
 import { AppTabs, type AppTab } from "@/components/app-tabs";
 import { ScoreRing } from "@/components/ui";
 
@@ -12,7 +14,7 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
   const { code } = await params;
   const [detail, today, v, admin] = await Promise.all([getAppDetail(code), getToday(), getVocab(), isAdmin()]);
   if (!detail) notFound();
-  const { app, integrations, notes, links, signals, pulseAlert } = detail;
+  const { app, integrations, notes, documents, links, signals, pulseAlert } = detail;
 
   const current = app.stack.filter((s) => s.status === "current");
   const hosting = current.filter((s) => s.category === "hosting").map((s) => s.name);
@@ -26,7 +28,7 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
     { sub: "/technology", label: v.technology, dot: sup.band === "ended" },
     { sub: "/people", label: v.people, count: named },
     { sub: "/integrations", label: v.integrations, count: integrations.length },
-    { sub: "/notes", label: "Notes & history", count: notes.length },
+    { sub: "/notes", label: "Documents & history", count: notes.length + documents.length },
     ...(hasHealth ? [{ sub: "/pulse", label: "Health", dot: pulseAlert }] : []),
   ];
 
@@ -38,9 +40,9 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
       </div>
 
       <header className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
-        <span className="flex h-14 min-w-14 flex-none items-center justify-center rounded-2xl border border-code-line bg-code-bg px-2 font-mono text-[14px] font-semibold text-code-ink">{app.code}</span>
-        <div className="min-w-0 flex-[1_1_360px]">
-          <h1 className="text-[30px] leading-tight font-semibold tracking-tight">{app.name}</h1>
+        <span className="hidden h-14 min-w-14 flex-none sm:flex items-center justify-center rounded-2xl border border-code-line bg-code-bg px-2 font-mono text-[14px] font-semibold text-code-ink">{app.code}</span>
+        <div className="min-w-0 flex-[1_1_240px]">
+          <h1 className="text-[26px] leading-tight sm:text-[30px] font-semibold tracking-tight">{app.name}</h1>
           <div className="mt-2 flex flex-wrap gap-2">
             <span className="chip"><span className="dot" style={{ background: app.area.color }} />{app.area.name}</span>
             <span className="chip">{app.tier ? `Tier ${app.tier}` : "Tier not set"}</span>
@@ -49,11 +51,7 @@ export default async function AppLayout({ children, params }: LayoutProps<"/appl
           </div>
         </div>
         <div className="flex flex-none items-center gap-4">
-          {admin && (
-            <Link href={`/admin/applications/${app.id}`} className="btn whitespace-nowrap">
-              Edit
-            </Link>
-          )}
+          {admin && <AppEditButton base={appHref(app.code)} appId={app.id} labels={{ people: lower(v.people), technology: lower(v.technology) }} />}
           {app.rating.score !== null ? (
             <Link href={appHref(app.code, "/pulse")} className="flex items-center gap-3" title="Health score: see what it is made of">
               <ScoreRing score={app.rating.score} band={app.rating.band} size={56} />

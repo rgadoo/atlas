@@ -3,15 +3,13 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { getVocab } from "@/lib/data";
-import { firstParam } from "@/lib/format";
 import { lower } from "@/lib/vocab";
-import { AddedNote, AdminHeader, AdminTable, CELL, ROW } from "../admin-ui";
+import { AdminHeader, AdminTable, CELL, ROW } from "../admin-ui";
 
-/** Admin → Business areas: the groups apps belong to, in sidebar order. */
-export default async function AdminAreasPage({ searchParams }: PageProps<"/admin/areas">) {
+/** Settings → Business areas: the groups apps belong to, in sidebar order. */
+export default async function AdminAreasPage() {
   await connection();
   await requireAdmin("/admin/areas");
-  const added = firstParam((await searchParams).added) === "1";
   const [v, areas] = await Promise.all([
     getVocab(),
     prisma.businessArea.findMany({ include: { _count: { select: { applications: { where: { archivedAt: null } } } } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
@@ -27,7 +25,6 @@ export default async function AdminAreasPage({ searchParams }: PageProps<"/admin
           </Link>
         }
       />
-      <AddedNote show={added}>Added. It shows in the sidebar and can be picked on any {lower(v.application)}.</AddedNote>
       <AdminTable head={["Name", "Code", "Order", v.applications]} empty={!areas.length && <p className="p-5 text-[13.5px] text-mute">None yet.</p>}>
         {areas.map((a) => (
           <tr key={a.id} className={ROW}>

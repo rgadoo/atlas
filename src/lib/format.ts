@@ -34,15 +34,16 @@ export const ACTIVITY_COLOR = {
   no_repo: "var(--color-na)",
 } as const;
 
-/** A search param as one string: the first value if it was repeated, undefined if absent. */
-export const firstParam = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+/** A search param as one string: the first value if it was repeated, undefined if absent. The database refuses \u0000. */
+export const firstParam = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.replace(/\u0000/g, "");
 
 /** A page's search params as plain strings (first value of each), e.g. for FilterBar's `params`. */
 export function plainParams(sp: Record<string, string | string[] | undefined>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(sp)) {
-    const s = Array.isArray(v) ? v[0] : v;
-    if (s) out[k] = s;
+    const s = firstParam(v);
+    // "saved" only says that a save just happened; carried along, it would say so again.
+    if (s && k !== "saved") out[k] = s;
   }
   return out;
 }

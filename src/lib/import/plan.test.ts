@@ -20,10 +20,12 @@ const snap: Snapshot = {
       ],
       stack: ["t-net8", "t-sql19"],
       links: [{ kind: "repository", ref: "org/billing-hub" }],
+      facts: {},
     },
-    { id: "app-old", code: "OLD", name: "Old Reports", description: "", tier: 3, lifecycle: "retired", areaId: "area-fin", archived: true, assignments: [], stack: [], links: [] },
-    { id: "app-ivr", code: "IVR", name: "Phone Menu", description: "", tier: 2, lifecycle: "active", areaId: "area-fin", archived: false, assignments: [], stack: [], links: [] },
+    { id: "app-old", code: "OLD", name: "Old Reports", description: "", tier: 3, lifecycle: "retired", areaId: "area-fin", archived: true, assignments: [], stack: [], links: [], facts: {} },
+    { id: "app-ivr", code: "IVR", name: "Phone Menu", description: "", tier: 2, lifecycle: "active", areaId: "area-fin", archived: false, assignments: [], stack: [], links: [], facts: {} },
   ],
+  fields: [],
   areas: [{ id: "area-fin", name: "Finance", code: "FIN" }],
   people: [
     { id: "p-sam", fullName: "Sam Ortiz", aliases: [] },
@@ -42,13 +44,13 @@ const HEADERS = ["Business Area", "Application Name", "Tier", "Dev Manager", "De
 
 function plan(rows: string[][], decisions: Decisions = { people: {}, tech: {} }, s: Snapshot = snap) {
   const sheet = [["App inventory, December"], [], HEADERS, ...rows];
-  const map: ColumnMap = { sheet: 0, headerRow: 2, columns: guessColumns(HEADERS) };
+  const map: ColumnMap = { sheet: 0, headerRow: 2, columns: guessColumns(HEADERS), added: [] };
   return planImport(sheet, map, decisions, s);
 }
 
 describe("import plan", () => {
   it("asks for the app name column when none is chosen", () => {
-    const p = planImport([["A", "B"], ["1", "2"]], { sheet: 0, headerRow: 0, columns: [null, null] }, { people: {}, tech: {} }, snap);
+    const p = planImport([["A", "B"], ["1", "2"]], { sheet: 0, headerRow: 0, columns: [null, null], added: [] }, { people: {}, tech: {} }, snap);
     expect(p.mappingIssues).toEqual(["Choose the column that holds the app name."]);
     expect(p.rows).toEqual([]);
   });
@@ -82,7 +84,7 @@ describe("import plan", () => {
       "Name: Billing Hub → billing hub",
       "Tier: 1 → 2",
       "Dev manager: + Uma Patel",
-      "Developers: − Sam Ortiz",
+      "Developers: − Sam Ortiz, lead: Riya Kapoor",
       "Stack: + .NET 10, + AWS, − .NET 8",
       "Repository: org/billing-hub → org/billing-hub-v2",
     ]);
@@ -114,6 +116,11 @@ describe("import plan", () => {
     expect(p.techQuestions).toMatchObject([{ key: "node22", text: "Node 22", answer: "skip", suggestion: "runtime" }]);
   });
 
+  it("asks who a first name on its own is, instead of adding a second person", () => {
+    const p = plan([["Finance", "Billing Hub (BHB)", "", "Uma", "", "", "", ""]]);
+    expect([p.blocking, p.peopleQuestions[0]!.options[0]]).toEqual([1, { value: "same:p-uma", label: "Same person as Uma Patel" }]);
+  });
+
   it("asks once about a name that looks like someone already in Atlas, and uses the answer", () => {
     const rows = [
       ["Finance", "Billing Hub (BHB)", "1", "", "Sam Ortis*, Riya Kapoor, Developer (Open)", "", "", ""],
@@ -133,7 +140,7 @@ describe("import plan", () => {
 
     const other = plan(rows, { people: { "sam ortis": "new" }, tech: {} });
     expect(other.newPeople).toEqual([{ key: "sam ortis", fullName: "Sam Ortis" }]);
-    expect(other.rows[0]!.changes).toEqual(["Developers: + Sam Ortis, − Sam Ortiz"]);
+    expect(other.rows[0]!.changes).toEqual(["Developers: + Sam Ortis, − Sam Ortiz, lead: Sam Ortis"]);
   });
 
   it("asks about two spellings of a new name in the same file", () => {
@@ -215,5 +222,25 @@ describe("import plan", () => {
     expect(p.rows[2]!.issues).toEqual(["No app name, so this row is skipped."]);
     expect(p.rows[3]!.issues).toContain("Tier “9” isn't 1 to 5, so it was left as it is.");
     expect(p.counts).toMatchObject({ new: 1, update: 1, same: 0, skipped: 3 });
+  });
+
+  const row = (devs: string, stack = "") => [["Finance", "Billing Hub (BHB)", "", "", devs, stack, "", ""]];
+  it("shows a new lead as a change, and keeps the lead when the sheet marks none", () => {
+    const moved = plan(row("Sam Ortiz, Riya Kapoor*, Developer (Open)")).rows[0]!;
+    expect(moved).toMatchObject({ status: "update", changes: ["Developers: lead: Riya Kapoor"] });
+    const silent = plan(row("Sam Ortiz, Riya Kapoor, Developer (Open)", ".NET 10")).rows[0]!;
+    expect(silent.changes.some((c) => c.startsWith("Developers"))).toBe(false);
+    expect(silent.write!.roles.developer!.map((x) => x.primary)).toEqual([true, false, false]);
+  });
+
+  it("holds imported apps to the limits of the form, and says so", () => {
+    const long = "Very long name ".repeat(12).trim();
+    const p = plan([["Finance", long, "", "", "x".repeat(300), "constructor", "", ""], ["Finance", "Newcomer (new)", "", "", "", "", "", ""]]);
+    expect(p.rows[0]!.write!.name).toHaveLength(119);
+    expect(p.rows[0]!.issues.join(" ")).toContain("longer than 120 characters");
+    expect(p.rows[0]!.issues.join(" ")).toContain("doesn't look like a name");
+    expect(p.techQuestions.map((q) => [q.text, q.answer])).toEqual([["constructor", "skip"]]);
+    expect(p.newPeople).toEqual([]);
+    expect(p.rows.every((r) => r.code.toLowerCase() !== "new" && r.code.length <= 16)).toBe(true);
   });
 });

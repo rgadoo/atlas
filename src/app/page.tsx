@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { getActivity, getScoreTrend, getPortfolio, getShell, getToday, getVocab } from "@/lib/data";
+import { getActivity, getFacts, getSavedViews, getScoreTrend, getPortfolio, getShell, getToday, getVocab } from "@/lib/data";
+import { STARTERS } from "@/lib/facts/fields";
+import { ask, fromQuery } from "@/lib/facts/query";
 import { BAND, ago, appHref, daysBetween, dayMonth, firstParam, monthYear, plural } from "@/lib/format";
 import { lastSupportDay, supportStatus } from "@/lib/scoring";
 import { appRow, appSupport, byAttention, coverage, SUPPORT_BAND, type Coverage } from "@/lib/coverage";
@@ -75,6 +77,8 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
           <ViewToggle list={list} boardHref="/" listHref="/?view=list" />
         </div>
       </div>
+
+      <Questions />
 
       <CoverageStrip cov={cov} />
 
@@ -273,6 +277,25 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
   );
 }
 
+/** Pinned questions with their answer right now; the ready-made ones until someone pins their own. */
+async function Questions() {
+  const [{ fields, rows }, saved] = await Promise.all([getFacts(), getSavedViews()]);
+  const pinned = saved.filter((s) => s.pinned);
+  const shown = (pinned.length ? pinned : STARTERS.filter((s) => s.query.includes("f="))).map((s) => ({ name: s.name, query: s.query, n: ask(rows, fields, fromQuery(new URLSearchParams(s.query), fields).question).rows.length }));
+  return (
+    <Panel title={pinned.length ? "Questions you’re watching" : "Ask about your portfolio"} action={<Link className="link" href="/find">Ask your own →</Link>}>
+      <div className="-my-1 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-x-8">
+        {shown.map((s) => (
+          <Link key={s.name} href={`/find?${s.query}`} className="group flex items-baseline gap-3 border-b border-line py-2.5">
+            <span className="flex-1 text-[14.5px] group-hover:text-accent-ink">{s.name}</span>
+            <span className="text-[14px] text-mute"><b className="text-[18px] font-semibold text-ink">{s.n}</b> of {rows.length}</span>
+          </Link>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
 function Tile({ href, label, value, tone, children }: { href: string; label: string; value: number; tone?: "risk" | "warn"; children: ReactNode }) {
   return (
     <Link href={href} className={`panel p-4 hover:border-line-2 ${tone === "risk" ? "!border-risk-line !bg-risk-soft" : ""}`}>
@@ -286,11 +309,11 @@ function Tile({ href, label, value, tone, children }: { href: string; label: str
 /** What Atlas knows so far: each kind of data, and what it would switch on. Hidden once nearly everything is in. */
 function CoverageStrip({ cov }: { cov: Coverage }) {
   const items: { label: string; have: number; unlock: string; href: string }[] = [
-    { label: "Owners & managers", have: cov.withOwners, unlock: "Add owner or manager columns to your sheet.", href: "/import" },
-    { label: "Tech stack", have: cov.withStack, unlock: "Add a Tech stack column to unlock support dates.", href: "/import" },
-    { label: "Developers", have: cov.withDevelopers, unlock: "Add a Developers column to unlock key-person risk and teams.", href: "/import" },
-    { label: "Repositories", have: cov.withRepo, unlock: "Link repositories to unlock code activity.", href: "/sources" },
-    { label: "Builds & scans", have: cov.withPipelineOrScan, unlock: "Link Jenkins jobs or Veracode profiles to unlock build and security health.", href: "/sources" },
+    { label: "Owners & managers", have: cov.withOwners, unlock: "Add owner or manager columns to your sheet.", href: "/data" },
+    { label: "Tech stack", have: cov.withStack, unlock: "Add a Tech stack column to unlock support dates.", href: "/data" },
+    { label: "Developers", have: cov.withDevelopers, unlock: "Add a Developers column to unlock key-person risk and teams.", href: "/data" },
+    { label: "Repositories", have: cov.withRepo, unlock: "Link repositories to unlock code activity.", href: "/data" },
+    { label: "Builds & scans", have: cov.withPipelineOrScan, unlock: "Link Jenkins jobs or Veracode profiles to unlock build and security health.", href: "/data" },
     { label: "Assessments", have: cov.assessed, unlock: "Assessments unlock the health score.", href: "/applications" },
   ];
   if (items.every((i) => i.have / cov.apps >= 0.8)) return null;
@@ -299,7 +322,7 @@ function CoverageStrip({ cov }: { cov: Coverage }) {
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="text-[15px] font-semibold">What Atlas knows so far</h2>
         <span className="text-[13px] text-mute">Each kind of data switches on more of the dashboard. Nothing is shown as a risk until it is actually known.</span>
-        <Link href="/import" className="link ml-auto text-[13px]">Import an updated sheet →</Link>
+        <Link href="/data" className="link ml-auto text-[13px]">Add data →</Link>
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5">
         {items.map((i) =>
@@ -326,9 +349,9 @@ function CoverageStrip({ cov }: { cov: Coverage }) {
 /** A brand-new Atlas: one clear first step instead of a dashboard of zeros. */
 function Welcome() {
   const steps = [
-    { n: 1, title: "Import your inventory", body: "Upload the spreadsheet you already keep: one row per app. Atlas matches the columns for you and shows every change before saving.", href: "/import", cta: "Import a spreadsheet" },
+    { n: 1, title: "Bring your list", body: "Upload the spreadsheet you already keep: one row per app. Atlas matches the columns for you and shows every change before saving.", href: "/data", cta: "Add data" },
     { n: 2, title: "Fill the gaps", body: "Atlas shows what it knows and what is missing, such as developers or support dates, so you can add them over time." },
-    { n: 3, title: "Connect your tools", body: "Linking GitHub, Jenkins or Veracode adds code activity, builds and security to each app.", href: "/sources", cta: "Data sources" },
+    { n: 3, title: "Connect your tools", body: "Linking GitHub, Jenkins or Veracode adds code activity, builds and security to each app.", href: "/data", cta: "See connected tools" },
   ];
   return (
     <div className="mx-auto flex max-w-[760px] flex-col gap-6 pt-6">

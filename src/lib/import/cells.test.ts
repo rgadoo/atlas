@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { familyAndVersion, guessCategory, isNone, looksAlike, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey } from "./cells";
-import { guessColumns, guessField } from "./fields";
+import { alikeFinder, familyAndVersion, guessCategory, isNone, looksAlike, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey } from "./cells";
+import { guessColumns, guessField, isField } from "./fields";
 
 describe("column headers", () => {
   it("recognises the usual inventory headers", () => {
@@ -94,6 +94,9 @@ describe("people cells", () => {
     expect(looksAlike(nameKey("Sam Ortis"), nameKey("Sam Ortiz"))).toBe(true);
     expect(looksAlike(nameKey("Sam Ortiz"), nameKey("Samuel Ortiz"))).toBe(true);
     expect(looksAlike(nameKey("S. Ortiz"), nameKey("Sam Ortiz"))).toBe(true);
+    expect(looksAlike(nameKey("Sam"), nameKey("Sam Ortiz"))).toBe(true);
+    expect(looksAlike(nameKey("Sam Ortiz"), nameKey("Ortiz"))).toBe(true);
+    expect(looksAlike(nameKey("Sam"), nameKey("Samir Khan"))).toBe(false);
     expect(looksAlike(nameKey("Sam Ortiz"), nameKey("Dan Ortiz"))).toBe(false);
     expect(looksAlike(nameKey("Ana Lee"), nameKey("Ian Lee"))).toBe(false);
   });
@@ -117,5 +120,44 @@ describe("stack cells", () => {
     expect(familyAndVersion("Windows Server 2012 R2")).toEqual({ family: "Windows Server", version: "2012 R2" });
     expect(familyAndVersion("Oracle 19c")).toEqual({ family: "Oracle", version: "19c" });
     expect(familyAndVersion("Crystal Reports")).toEqual({ family: "Crystal Reports", version: null });
+  });
+});
+
+describe("cells that used to be read wrongly", () => {
+  const names = (c: string) => (splitPeople(c) as { name?: string }[]).map((p) => p.name);
+  it("turns family-name-first lists around, and leaves other lists alone", () => {
+    expect(names("Ortiz, Sam; Patel, Uma")).toEqual(["Sam Ortiz", "Uma Patel"]);
+    expect(splitPeople("Ortiz, Sam*\nPatel, Uma (contractor)")).toEqual([{ kind: "person", name: "Sam Ortiz", primary: true }, { kind: "person", name: "Uma Patel", primary: false }]);
+    expect(names("Sam Ortiz, Uma Patel; Dana Lee, Ian Fox")).toEqual(["Sam Ortiz", "Uma Patel", "Dana Lee", "Ian Fox"]);
+    expect(names("Sam, Riya; Uma")).toEqual(["Sam", "Riya", "Uma"]);
+  });
+  it("keeps names in any alphabet", () => {
+    expect(names("Анна Иванова, 山田太郎")).toEqual(["Анна Иванова", "山田太郎"]);
+    expect(nameKey("Анна Иванова")).not.toBe("");
+  });
+  it("tells C# from C++ and Java 18 from Java 1.8", () => {
+    expect(splitStack("C#, C++, C")).toEqual(["C#", "C++", "C"]);
+    expect(techKey("Java 1.8")).not.toBe(techKey("Java 18"));
+    expect(techKey("Microsoft .NET 4.8.")).toBe(techKey("NET 4.8"));
+    expect(techKey("ASP.NET")).toBe(techKey("asp net"));
+  });
+  it("isn't slowed down by a hostile cell or a long list of names", () => {
+    const start = performance.now();
+    splitPeople(`a${" ".repeat(9_000)}b`);
+    splitStack(`a${" ".repeat(9_000)}b${"(".repeat(900)}`);
+    const letters = "abcdefghijklmnopqrstuvwxyz";
+    const keys = Array.from({ length: 2000 }, (_, i) => `${letters[i % 26]}${letters[(i * 7) % 26]}${letters[(i * 3) % 23]}ora ${letters[(i * 5) % 26]}${letters[(i * 11) % 25]}${letters[i % 19]}son`);
+    const find = alikeFinder(keys.map((key) => ({ key, item: key })));
+    for (const k of keys) find(k);
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+  it("finds the same lookalikes as comparing every pair", () => {
+    const keys = ["sam ortiz", "samuel ortiz", "s ortiz", "sam", "sam ortis", "uma patel", "uma pattel", "riya kapoor", "r kapoor", "dana nguyen", "sma ortiz"];
+    const find = alikeFinder(keys.map((key) => ({ key, item: key })));
+    for (const k of keys) expect(find(k), k).toEqual(keys.filter((o) => looksAlike(k, o)));
+  });
+  it("isn't fooled by the word constructor", () => {
+    expect(guessColumns(["constructor", "Name"])).toEqual([null, "name"]);
+    expect(isField("constructor")).toBe(false);
   });
 });

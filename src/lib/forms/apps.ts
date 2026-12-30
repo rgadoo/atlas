@@ -2,11 +2,14 @@
  * The Applications form: an app's details, who fills each role, and what it is built on.
  * Every save goes through screenChange, so the app's Field history records it.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Db } from "@/lib/db";
+import { sameText } from "@/lib/same-text";
 import { FIELD_LABEL, screenChange } from "@/lib/changes";
 import { Lifecycle, Role, Sourcing } from "@/generated/prisma/enums";
-import { attempt, choice, FormError, tags, text, ticked, uuid, type Raw } from "./common";
+import { familyAndVersion } from "@/lib/import/cells";
+import { TECH_CATEGORIES } from "./catalog";
+import { assertUnmoved, attempt, choice, FormError, tags, text, ticked, uuid, type Raw } from "./common";
 
 export const LIFECYCLES = Object.values(Lifecycle);
 export const SOURCINGS = Object.values(Sourcing);
@@ -19,6 +22,14 @@ export const SOURCING_LABEL: Record<Sourcing, string> = { in_house: "In-house", 
 /** Codes typed on the form: a letter or digit first, then letters, digits, "-", "_" or ".". */
 const CODE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,15}$/;
 
+// ─── What a form was opened with ───
+// Each edit form carries one of these; if it no longer matches when the form is saved, somebody else got there first.
+const stamp = (parts: unknown) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+type Details = { code: string; name: string; description: string; areaId: string; tier: number | null; lifecycle: string; sourcing: string; dataTags: string[] };
+export const detailsStamp = (a: Details) => stamp([a.code, a.name, a.description, a.areaId, a.tier, a.lifecycle, a.sourcing, a.dataTags]);
+export const rolesStamp = (on: { role: string; personId: string | null; positionId: string | null; isPrimary: boolean }[]) => stamp(on.map((a) => `${a.role} ${a.personId ?? a.positionId} ${a.isPrimary}`).sort());
+export const stackStamp = (on: { technologyId: string; status: string }[]) => stamp(on.map((s) => `${s.status} ${s.technologyId}`).sort());
+
 /** What the activity feed says about a save, from the fields that changed. */
 const summary = (head: string, fields: string[]) => {
   const names = [...new Set(fields.map((f) => (f.startsWith("role.") ? "People" : (FIELD_LABEL[f] ?? f))))];
@@ -28,14 +39,17 @@ const summary = (head: string, fields: string[]) => {
 /** Adds an app (id null) or saves its details. Returns its id and code. */
 export function saveApp(db: Db, id: string | null, raw: Raw) {
   return attempt(async () => {
-    const existing = id ? await db.application.findUnique({ where: { id }, select: { id: true, code: true } }) : null;
+    const existing = id ? await db.application.findUnique({ where: { id }, select: { id: true, code: true, name: true, description: true } }) : null;
     if (id && !existing) throw new FormError("This app no longer exists.");
 
-    const name = text(raw, "name", "Name", { required: true });
-    const code = text(raw, "code", "Code", { required: true, max: 16 });
+    // Something longer that came from an import can stay as long as it is; it must not block the other boxes.
+    const atMost = (max: number, now = "") => Math.max(max, now.length);
+    const name = text(raw, "name", "Name", { required: true, max: atMost(120, existing?.name) });
+    const code = text(raw, "code", "Code", { required: true, max: atMost(16, existing?.code) });
     // A code imported in another shape can stay as it is; a new or changed one follows the rule.
+    if (code.toLowerCase() === "new" && code !== existing?.code) throw new FormError("Pick another code: “new” is the address of the page that adds an app.");
     if (code !== existing?.code && !CODE.test(code)) throw new FormError("Code: up to 16 letters or digits, and - _ . after the first.");
-    const clash = await db.application.findFirst({ where: { code: { equals: code, mode: "insensitive" }, ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { name: true } });
+    const clash = await db.application.findFirst({ where: { code: sameText(code), ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { name: true } });
     if (clash) throw new FormError(`${clash.name} already uses the code ${code}.`);
 
     const areaId = uuid(raw.areaId);
@@ -49,7 +63,7 @@ export function saveApp(db: Db, id: string | null, raw: Raw) {
     const data = {
       code,
       name,
-      description: text(raw, "description", "Description", { max: 2000, multiline: true }),
+      description: text(raw, "description", "Description", { max: atMost(2000, existing?.description), multiline: true }),
       businessAreaId: area.id,
       tier,
       lifecycle: choice(raw, "lifecycle", "Lifecycle", LIFECYCLES, "active"),
@@ -59,22 +73,46 @@ export function saveApp(db: Db, id: string | null, raw: Raw) {
     const archive = ticked(raw, "archived");
 
     const appId = existing?.id ?? randomUUID();
-    const { changes } = await screenChange(db, [appId], async (tx) => {
+    const { changes } = await screenChange(
+      db,
+      [appId],
+      async (tx) => {
       if (existing) {
-        const was = await tx.application.findUniqueOrThrow({ where: { id: appId }, select: { archivedAt: true } });
+        const was = await tx.application.findUniqueOrThrow({ where: { id: appId } });
+        assertUnmoved(raw.was, detailsStamp({ ...was, areaId: was.businessAreaId }));
         await tx.application.update({ where: { id: appId }, data: { ...data, archivedAt: archive ? (was.archivedAt ?? new Date()) : null } });
       } else {
         await tx.application.create({ data: { id: appId, ...data, archivedAt: archive ? new Date() : null } });
       }
-    });
-    if (!existing) await db.activity.create({ data: { applicationId: appId, kind: "edit", summary: `Added to Atlas · ${name}`, actor: "Screen edit" } });
-    else if (changes.length) await db.activity.create({ data: { applicationId: appId, kind: "edit", summary: summary("Details updated", changes.map((c) => c.field)), actor: "Screen edit" } });
+      },
+      {
+        note: (ch) => {
+          const about = { applicationId: appId, kind: "edit" as const, actor: "Screen edit" };
+          if (!existing) return { ...about, summary: `Added to Atlas · ${name}` };
+          return ch.length ? { ...about, summary: summary("Details updated", ch.map((c) => c.field)) } : null;
+        },
+      },
+    );
     return { id: appId, code, changed: changes.length > 0 || !existing };
   });
 }
 
-/** One person or open position in one role. `newPosition` opens a position with that title. */
-export type RoleEntry = { role: string; personId?: string | null; positionId?: string | null; newPosition?: string | null; isPrimary?: boolean };
+/** Takes an app out of every list, page and score, or brings it back. Nothing about it is deleted. */
+export function archiveApp(db: Db, id: unknown, archive: boolean) {
+  return attempt(async () => {
+    const key = uuid(id);
+    const app = key ? await db.application.findUnique({ where: { id: key }, select: { id: true, code: true, archivedAt: true } }) : null;
+    if (!app) throw new FormError("This app no longer exists.");
+    if (!!app.archivedAt === archive) return { code: app.code };
+    await screenChange(db, [app.id], (tx) => tx.application.update({ where: { id: app.id }, data: { archivedAt: archive ? new Date() : null } }), {
+      note: () => ({ applicationId: app.id, kind: "edit", summary: archive ? "Archived" : "Back in use", actor: "Screen edit" }),
+    });
+    return { code: app.code };
+  });
+}
+
+/** One person or open position in one role. `newPosition` opens a position with that title; `newPerson` adds someone by name. */
+export type RoleEntry = { role: string; personId?: string | null; positionId?: string | null; newPosition?: string | null; newPerson?: string | null; isPrimary?: boolean };
 
 /** Reads the roles editor's list (sent as JSON). */
 export function parseRoles(json: unknown): RoleEntry[] {
@@ -92,10 +130,25 @@ export function parseRoles(json: unknown): RoleEntry[] {
  * Replaces who fills each role on this app. At most one primary per role (the first ticked). An open
  * position nobody points to any more is closed, as the import does.
  */
-export function saveRoles(db: Db, appId: string, entries: RoleEntry[]) {
+export function saveRoles(db: Db, appId: string, entries: RoleEntry[], was?: unknown) {
   return attempt(async () => {
     const app = uuid(appId) ? await db.application.findUnique({ where: { id: appId }, select: { id: true } }) : null;
     if (!app) throw new FormError("This app no longer exists.");
+
+    // Someone typed in who is already known (by name or another spelling) is that person, not a second one.
+    const names = [...new Set(entries.flatMap((e) => (!e.personId && !e.positionId && typeof e.newPerson === "string" ? [e.newPerson] : [])))];
+    const known = names.length ? await db.person.findMany({ select: { id: true, fullName: true, aliases: true } }) : [];
+    const nameKeyOf = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+    const newPeople = new Map<string, { id: string; fullName: string }>();
+    entries = entries.map((e) => {
+      if (e.personId || e.positionId || typeof e.newPerson !== "string") return e;
+      const fullName = text({ t: e.newPerson }, "t", "Name", { required: true, max: 120 }).replace(/\s+/g, " ");
+      const key = nameKeyOf(fullName);
+      const found = known.find((p) => nameKeyOf(p.fullName) === key) ?? known.find((p) => p.aliases.some((a) => nameKeyOf(a) === key));
+      if (found) return { ...e, personId: found.id };
+      if (!newPeople.has(key)) newPeople.set(key, { id: randomUUID(), fullName });
+      return { ...e, personId: newPeople.get(key)!.id };
+    });
 
     type Slot = { role: Role; personId: string | null; positionId: string | null; newPosition: string | null; isPrimary: boolean };
     const slots: Slot[] = [];
@@ -116,13 +169,16 @@ export function saveRoles(db: Db, appId: string, entries: RoleEntry[]) {
       slots.push({ role, personId, positionId, newPosition, isPrimary });
     }
 
-    const personIds = [...new Set(slots.flatMap((s) => (s.personId ? [s.personId] : [])))];
+    const added = [...newPeople.values()];
+    const personIds = [...new Set(slots.flatMap((s) => (s.personId && !added.some((p) => p.id === s.personId) ? [s.personId] : [])))];
     if ((await db.person.count({ where: { id: { in: personIds } } })) !== personIds.length) throw new FormError("Someone on the list was removed. Reload the page and try again.");
     const positionIds = [...new Set(slots.flatMap((s) => (s.positionId ? [s.positionId] : [])))];
     if ((await db.position.count({ where: { id: { in: positionIds } } })) !== positionIds.length) throw new FormError("A position on the list was closed. Reload the page and try again.");
 
     const { changes } = await screenChange(db, [app.id], async (tx) => {
-      const before = await tx.assignment.findMany({ where: { applicationId: app.id }, select: { positionId: true } });
+      const before = await tx.assignment.findMany({ where: { applicationId: app.id }, select: { role: true, personId: true, positionId: true, isPrimary: true } });
+      assertUnmoved(was, rolesStamp(before));
+      if (added.length) await tx.person.createMany({ data: added });
       await tx.assignment.deleteMany({ where: { applicationId: app.id } });
       const opened = new Map<string, string>();
       for (const s of slots) {
@@ -136,25 +192,50 @@ export function saveRoles(db: Db, appId: string, entries: RoleEntry[]) {
       }
       for (const p of new Set(before.flatMap((b) => (b.positionId ? [b.positionId] : []))))
         if ((await tx.assignment.count({ where: { positionId: p } })) === 0) await tx.position.deleteMany({ where: { id: p, status: "open" } });
-    });
-    if (changes.length) await db.activity.create({ data: { applicationId: app.id, kind: "edit", summary: "People updated", actor: "Screen edit" } });
+    }, { note: (ch) => (ch.length ? { applicationId: app.id, kind: "edit", summary: "People updated", actor: "Screen edit" } : null) });
     return { changed: changes.length > 0 };
   });
 }
 
+/** A technology typed in on an app's form. `ref` ("new:1") is how the form's lists point at it. */
+export type NewTech = { ref: string; name: string; category: string };
+
+/** Reads the technologies typed in on the stack editor (sent as JSON). */
+export function parseStack(json: unknown): NewTech[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(String(json || "[]"));
+  } catch {
+    throw new FormError("The list of technology couldn't be read. Reload the page and try again.");
+  }
+  if (!Array.isArray(list) || list.length > 60) throw new FormError("The list of technology couldn't be read. Reload the page and try again.");
+  return list.map((t) => ({ ref: String(t?.ref ?? ""), name: String(t?.name ?? ""), category: String(t?.category ?? "") }));
+}
+
 /** Replaces what this app runs on today, and what it is moving to (one technology, or none). */
-export function saveStack(db: Db, appId: string, currentIds: unknown[], targetId: unknown) {
+export function saveStack(db: Db, appId: string, currentIds: unknown[], targetId: unknown, added: NewTech[] = [], was?: unknown) {
   return attempt(async () => {
     const app = uuid(appId) ? await db.application.findUnique({ where: { id: appId }, select: { id: true } }) : null;
     if (!app) throw new FormError("This app no longer exists.");
-    const current = [...new Set(currentIds.map(uuid).filter((x): x is string => !!x))];
-    if (current.length > 60) throw new FormError("60 technologies at most.");
-    const target = uuid(targetId);
-    const wanted = [...new Set([...current, ...(target ? [target] : [])])];
-    if ((await db.technology.count({ where: { id: { in: wanted } } })) !== wanted.length) throw new FormError("A technology on the list was removed. Reload the page and try again.");
+    const { changes } = await screenChange(db, [app.id], async (tx) => {
+      const before = await tx.applicationTechnology.findMany({ where: { applicationId: app.id }, select: { technologyId: true, status: true } });
+      assertUnmoved(was, stackStamp(before));
+      // Technology typed in: the one already known by that name, or a new one.
+      const real = new Map<string, string>();
+      for (const t of added) {
+        if (![...currentIds, targetId].includes(t.ref)) continue;
+        const name = text({ name: t.name.replace(/\s+/g, " ") }, "name", "Name", { required: true });
+        const found = await tx.technology.findFirst({ where: { OR: [{ name: sameText(name) }, { aliases: { has: name } }] }, select: { id: true } });
+        const id = found?.id ?? (await tx.technology.create({ data: { name, ...familyAndVersion(name), category: choice({ c: t.category }, "c", "Category", TECH_CATEGORIES) } })).id;
+        real.set(t.ref, id);
+      }
+      const idOf = (x: unknown) => uuid(real.get(String(x)) ?? x);
+      const current = [...new Set(currentIds.map(idOf).filter((x): x is string => !!x))];
+      if (current.length > 60) throw new FormError("60 technologies at most.");
+      const target = idOf(targetId);
+      const wanted = [...new Set([...current, ...(target ? [target] : [])])];
+      if ((await tx.technology.count({ where: { id: { in: wanted } } })) !== wanted.length) throw new FormError("A technology on the list was removed. Reload the page and try again.");
 
-    const { changes, result: targetChanged } = await screenChange(db, [app.id], async (tx) => {
-      const was = await tx.applicationTechnology.findFirst({ where: { applicationId: app.id, status: "target" }, select: { technologyId: true } });
       await tx.applicationTechnology.deleteMany({ where: { applicationId: app.id, status: "current", technologyId: { notIn: current } } });
       for (const technologyId of current)
         await tx.applicationTechnology.upsert({
@@ -162,12 +243,10 @@ export function saveStack(db: Db, appId: string, currentIds: unknown[], targetId
           update: {},
           create: { applicationId: app.id, technologyId, status: "current" },
         });
-      if ((was?.technologyId ?? null) === target) return false;
+      if ((before.find((b) => b.status === "target")?.technologyId ?? null) === target) return;
       await tx.applicationTechnology.deleteMany({ where: { applicationId: app.id, status: "target" } });
       if (target) await tx.applicationTechnology.create({ data: { applicationId: app.id, technologyId: target, status: "target" } });
-      return true;
-    });
-    if (changes.length || targetChanged) await db.activity.create({ data: { applicationId: app.id, kind: "edit", summary: targetChanged && !changes.length ? "Upgrade target changed" : "Stack updated", actor: "Screen edit" } });
-    return { changed: changes.length > 0 || targetChanged };
+    }, { note: (ch) => (ch.length ? { applicationId: app.id, kind: "edit", summary: ch.every((c) => c.field === "target") ? "Upgrade target changed" : "Stack updated", actor: "Screen edit" } : null) });
+    return { changed: changes.length > 0 };
   });
 }

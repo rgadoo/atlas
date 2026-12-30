@@ -1,9 +1,7 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAppDetail, getToday } from "@/lib/data";
 import { M, READINESS, readinessMetric } from "@/lib/metrics";
 import { ago, dayMonth, daysBetween, plural } from "@/lib/format";
-import { Phase } from "@/components/app-header";
 import { Empty, Sparkline } from "@/components/ui";
 
 type Tone = "ok" | "warn" | "risk" | "none";
@@ -51,13 +49,12 @@ function Tile({ label, value, sub, tone = "none", connect }: { label: string; va
   );
 }
 
-function Section({ title, source, phase, right, children, dashed }: { title: string; source: string; phase: "MVP" | "Phase 2" | "Placeholder"; right?: React.ReactNode; children: React.ReactNode; dashed?: boolean }) {
+function Section({ title, source, right, children, dashed }: { title: string; source: string; right?: React.ReactNode; children: React.ReactNode; dashed?: boolean }) {
   return (
     <section className={`rounded-[14px] border p-5 ${dashed ? "border-dashed border-line-2" : "border-line bg-panel"}`}>
       <header className="mb-4 flex items-center gap-2">
         <h2 className="text-[17px] font-semibold">{title}</h2>
         <span className="chip text-[11px]">{source}</span>
-        <Phase phase={phase} />
         {right && <span className="ml-auto truncate pl-2 text-[12.5px] whitespace-nowrap text-mute">{right}</span>}
       </header>
       {children}
@@ -108,27 +105,27 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
         <span className="ml-auto text-[13px] text-mute">{plural(live, "source")} linked{build ? ` · synced ${ago(build.capturedAt, today)}` : ""}</span>
       </div>
 
-      <div className="mb-5 grid grid-cols-4 gap-3">
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Build" value={build ? (build.valueText === "success" ? "Passing" : build.valueText === "unstable" ? "Unstable" : "Failing") : undefined} tone={(build?.status as Tone) ?? "none"} sub={buildDetail ? (buildDetail.number !== null ? `Jenkins #${buildDetail.number}` : "Jenkins") : "No pipeline linked"} />
         <Tile label="Tests" value={passPct !== null ? `${passPct}% pass` : undefined} sub={total ? `${total.toLocaleString()} tests · JUnit` : "No test results"} />
         <Tile label="Coverage" value={coverage !== null ? `${coverage}%` : undefined} tone={coverage !== null && coverage < 70 ? "warn" : "none"} sub="Jenkins coverage report" />
         <Tile label="Veracode policy" value={policyLabel ?? undefined} tone={(policy?.status as Tone) ?? "none"} sub={findings ? `${findings.high ?? 0} high findings` : "No security profile"} />
-        <Tile label="Dependencies" value={deps ? `${deps.valueNum} alerts` : undefined} tone={(deps?.status as Tone) ?? "none"} sub={depsDetail ? `Dependabot · ${depsDetail.critical ?? 0} critical` : "No repository"} />
-        <Tile label="Last prod deploy" value={deployedLabel} sub={deploy ? `${deploy.valueText} · Jenkins` : "No deploys recorded"} />
+        <Tile label="Dependencies" value={deps?.valueNum != null ? plural(deps.valueNum, "alert") : undefined} tone={(deps?.status as Tone) ?? "none"} sub={depsDetail ? `Dependabot · ${depsDetail.critical ?? 0} critical` : "No repository"} />
+        <Tile label="Last prod deploy" value={deployedLabel} sub={deploy?.valueText ? `${deploy.valueText} · Jenkins` : "No deploys recorded"} />
         <Tile label="Open incidents" connect="ServiceNow" />
         <Tile label="Uptime · 30d" connect="Monitoring" />
       </div>
 
-      <div className="grid grid-cols-[1fr_400px] gap-5">
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-5">
         <div className="flex min-w-0 flex-col gap-5">
-          <Section title="CI/CD pipeline" source="Jenkins" phase="MVP" right={buildDetail ? [pipeline?.externalRef ?? "main", buildDetail.number !== null ? `build #${buildDetail.number}` : null, ago(build!.capturedAt, today)].filter(Boolean).join(" · ") : undefined}>
+          <Section title="CI/CD pipeline" source="Jenkins" right={buildDetail ? [pipeline?.externalRef ?? "main", buildDetail.number !== null ? `build #${buildDetail.number}` : null, ago(build!.capturedAt, today)].filter(Boolean).join(" · ") : undefined}>
             {buildDetail ? (
               <>
                 <div className="grid grid-cols-3 gap-2.5">
-                  {buildDetail.stages.map((st) => {
+                  {buildDetail.stages.map((st, i) => {
                     const c = st.result === "passed" ? "border-t-active" : st.result === "failed" ? "border-t-critical" : "border-t-na";
                     return (
-                      <div key={st.name} className={`rounded-[10px] border-t-2 bg-well p-3 ${c}`}>
+                      <div key={`${i} ${st.name}`} className={`rounded-[10px] border-t-2 bg-well p-3 ${c}`}>
                         <div className="flex items-center gap-2 text-[14px] font-medium">
                           <span className={`flex size-4 items-center justify-center rounded-full text-[10px] text-on-fill ${st.result === "passed" ? "bg-active" : st.result === "failed" ? "bg-critical" : "bg-na"}`}>
                             {st.result === "passed" ? "✓" : st.result === "failed" ? "!" : "…"}
@@ -157,9 +154,9 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
             )}
           </Section>
 
-          <Section title="Security" source="Veracode + GitHub" phase="Phase 2" right={policy ? `Last scan ${dayMonth(policy.capturedAt)}` : undefined}>
+          <Section title="Security" source="Veracode + GitHub" right={policy ? `Last scan ${dayMonth(policy.capturedAt)}` : undefined}>
             {findings || deps ? (
-              <div className="grid grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <div>
                   {policyLabel && <span className={`chip mb-4 ${policy!.status === "risk" ? "chip-risk" : policy!.status === "warn" ? "chip-warn" : "chip-ok"}`}>Policy: {policyLabel}</span>}
                   {findings &&
@@ -186,7 +183,7 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
             )}
           </Section>
 
-          <Section title="Deployments & delivery" source="Jenkins + GitHub" phase="Phase 2" right="DORA metrics">
+          <Section title="Deployments & delivery" source="Jenkins + GitHub" right="DORA metrics">
             {deploy ? (
               <div className="rounded-[10px] border border-accent-line bg-accent-bg p-3 text-[14px]">
                 <div className="lbl text-accent-ink">Prod</div>
@@ -196,12 +193,12 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
             ) : (
               <Empty>No deployments recorded.</Empty>
             )}
-            <p className="mt-3 text-[12.5px] text-faint">Dev and test versions, deploy frequency, lead time, change failure rate and time to restore arrive with the Phase 2 connectors.</p>
+            <p className="mt-3 text-[12.5px] text-faint">Dev and test versions, deploy frequency, lead time, change failure rate and time to restore appear here once a connected tool reports them.</p>
           </Section>
         </div>
 
         <div className="flex flex-col gap-5">
-          <Section title="Code activity" source="GitHub" phase="MVP" right={repo?.externalRef}>
+          <Section title="Code activity" source="GitHub" right={repo?.externalRef}>
             {repo && app.activity.status === "not_synced" ? (
               <Empty>Repository linked. Activity appears after the first GitHub sync.</Empty>
             ) : repo ? (
@@ -222,7 +219,7 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
             )}
           </Section>
 
-          <Section title="Tests & quality" source="Jenkins" phase="MVP">
+          <Section title="Tests & quality" source="Jenkins">
             {total ? (
               <div className="grid grid-cols-2 gap-y-3 text-[14px]">
                 <div><div className="lbl">Passed</div><div className="text-[20px] font-semibold">{passed?.toLocaleString()}</div></div>
@@ -238,12 +235,12 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
             </div>
           </Section>
 
-          <Section title="Operations" source="ServiceNow · monitoring" phase="Placeholder" dashed>
+          <Section title="Operations" source="ServiceNow · monitoring" dashed>
             <p className="text-[13.5px] text-mute">Open incidents, changes, uptime and error rate appear here once ServiceNow or a monitoring tool is connected.</p>
-            <Link href="/sources" className="link mt-3 block text-[13px]">See planned connectors →</Link>
+
           </Section>
 
-          <Section title="Readiness" source="Manual" phase="MVP" right={`${done} of ${READINESS.length} done`}>
+          <Section title="Readiness" source="Manual" right={`${done} of ${READINESS.length} done`}>
             {readiness.every((r) => !r.sig) ? (
               <Empty>Not reviewed yet. The checklist is filled in during an assessment.</Empty>
             ) : (

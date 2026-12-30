@@ -15,9 +15,28 @@ export async function attempt<T extends object>(save: () => Promise<T>): Promise
     return await save();
   } catch (e) {
     if (e instanceof FormError) return { error: e.message };
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { error: "Something else already uses that name or code. Pick another." };
+    const said = clashMessage(e);
+    if (said) return { error: said };
     throw e;
   }
+}
+
+/** What to tell someone whose save ran into another person's, or null for an error that isn't that. Nothing was saved. */
+export function clashMessage(e: unknown): string | null {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError)) return null;
+  if (e.code === "P2002") return "Something else already uses that name or code. Pick another.";
+  // Gone, or tied to something that is; then: waited too long, or two saves in each other's way.
+  if (e.code === "P2025" || e.code === "P2003") return "Someone else changed or removed this at the same moment. Reload the page and try again.";
+  if (e.code === "P2028" || e.code === "P2034") return "Atlas was busy with another change, so nothing was saved. Try again.";
+  return null;
+}
+
+/** Shown when what the form was opened with is no longer what Atlas has. */
+export const MOVED = "Someone else changed this while you had it open, so nothing was saved. Reload the page to see their change, then make yours.";
+
+/** Stops a save that would undo somebody else's. `was` is what the form was opened with; a caller that sends none isn't checked. */
+export function assertUnmoved(was: unknown, now: string): void {
+  if (typeof was === "string" && was && was !== now) throw new FormError(MOVED);
 }
 
 export type Raw = Record<string, unknown>;
@@ -27,7 +46,8 @@ const CONTROL_LINE = /[\u0000-\u001f\u007f]/;
 
 /** A text box: trimmed; empty is "" (or an error when required); too long or odd characters are errors. */
 export function text(raw: Raw, key: string, label: string, opts: { max?: number; required?: boolean; multiline?: boolean } = {}): string {
-  const v = typeof raw[key] === "string" ? (raw[key] as string).trim() : "";
+  // Browsers send the line breaks of a text box as \r\n; Atlas keeps \n.
+  const v = typeof raw[key] === "string" ? (raw[key] as string).replace(/\r\n/g, "\n").trim() : "";
   const max = opts.max ?? 120;
   if (!v && opts.required) throw new FormError(`${label} can't be empty.`);
   if (v.length > max) throw new FormError(`${label} is too long (${max} characters at most).`);

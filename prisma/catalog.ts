@@ -4,12 +4,12 @@
  *   imported "MS SQL 2019" or "On-prem" is recognised;
  * - the list of data sources (GitHub, Jenkins, ...), all "not connected" until set up.
  *
- * Loading only adds what is missing: new technologies and data sources, and catalog
- * spellings an existing technology doesn't have yet. It never changes dates or removes
- * anything, so what you edit in Atlas is kept.
+ * Loading only adds what is new since the last start: technologies, data sources and spellings.
+ * It never changes dates or removes anything, and what you renamed or deleted in Atlas stays that way.
  *
  *   npx tsx prisma/catalog.ts
  */
+import { techKey } from "../src/lib/import/cells";
 import "dotenv/config";
 import { createPrisma, type Db } from "../src/lib/db";
 
@@ -149,21 +149,34 @@ export function techRow(t: CatalogTech) {
   };
 }
 
-/** Adds any missing catalog technology, spelling and data source. Returns how many were added. */
+const LOADED = "catalog";
+
+/**
+ * Adds catalog technologies, spellings and data sources that are new since the last start. What was added
+ * once is remembered, so something renamed, merged or deleted in Atlas doesn't come back.
+ */
 export async function loadCatalog(db: Db) {
-  const tech = await db.technology.createMany({ data: TECH.map(techRow), skipDuplicates: true });
+  const have = await db.technology.findMany({ select: { id: true, name: true, aliases: true } });
+  const row = await db.setting.findUnique({ where: { key: LOADED } });
+  // An empty list was never loaded, or was cleared to start over: nothing to remember then.
+  const loaded = new Map(Object.entries((have.length ? (row?.value ?? {}) : {}) as Record<string, string[]>));
+  const byName = new Map(have.map((t) => [t.name, t]));
+  // Every spelling somebody's technology already answers to: adding it again would make two of one thing.
+  const taken = new Set(have.flatMap((t) => [t.name, ...t.aliases].map(techKey)));
+  const fresh = TECH.filter((t) => !loaded.has(t.name) && ![t.name, ...(t.aliases ?? [])].some((n) => taken.has(techKey(n))));
+  const tech = await db.technology.createMany({ data: fresh.map(techRow), skipDuplicates: true });
   // Technologies that existed before a catalog spelling was added still learn it.
-  const existing = new Map((await db.technology.findMany({ where: { name: { in: TECH.map((t) => t.name) } }, select: { id: true, name: true, aliases: true } })).map((t) => [t.name, t]));
   let aliases = 0;
   for (const t of TECH) {
-    const row = existing.get(t.name);
-    if (!row) continue;
-    const have = new Set(row.aliases.map((a) => a.toLowerCase()));
-    const missing = (t.aliases ?? []).filter((a) => !have.has(a.toLowerCase()));
+    const known = byName.get(t.name);
+    if (!known) continue;
+    const missing = (t.aliases ?? []).filter((a) => !loaded.get(t.name)?.includes(a) && !taken.has(techKey(a)));
     if (!missing.length) continue;
-    await db.technology.update({ where: { id: row.id }, data: { aliases: { push: missing } } });
+    await db.technology.update({ where: { id: known.id }, data: { aliases: { push: missing } } });
     aliases += missing.length;
   }
+  const value = Object.fromEntries(TECH.map((t) => [t.name, [...(t.aliases ?? [])]]));
+  await db.setting.upsert({ where: { key: LOADED }, update: { value }, create: { key: LOADED, value } });
   const sources = await db.dataSource.createMany({
     data: SOURCES.map((s) => ({ kind: s.kind as never, name: s.name, secretEnv: s.secretEnv ?? null, baseUrl: s.baseUrl ?? null })),
     skipDuplicates: true,

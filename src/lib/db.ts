@@ -3,7 +3,12 @@ import { PrismaPg } from "@prisma/adapter-pg";
 
 export function createPrisma() {
   return new PrismaClient({
-    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+    adapter: new PrismaPg({
+      connectionString: process.env.DATABASE_URL,
+      // Without a limit, a page waits forever when the database can't be reached instead of saying so.
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+    }),
   });
 }
 

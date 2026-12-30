@@ -10,7 +10,9 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
@@ -23,7 +25,9 @@
     "prisma": "^7.10.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
     "read-excel-file": "^9.3.25",
+    "remark-gfm": "^4.0.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
@@ -34,6 +38,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
@@ -44,6 +49,7 @@
     "node": "^20.19 || ^22.12 || >=24"
   },
   "overrides": {
-    "effect": "^3.22.6"
+    "effect": "^3.22.6",
+    "mysql2": "^3.24.7"
   }
 }

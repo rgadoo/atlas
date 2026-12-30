@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getPortfolio, getToday, getVocab } from "@/lib/data";
+import { isAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { lastSupportDay, supportStatus } from "@/lib/scoring";
 import { monthYear, daysBetween, plainParams, plural } from "@/lib/format";
@@ -26,7 +27,7 @@ const SUPPORT = [
 
 export default async function TechnologyPage({ searchParams }: PageProps<"/technology">) {
   const sp = plainParams(await searchParams);
-  const [allApps, today, v] = await Promise.all([getPortfolio(), getToday(), getVocab()]);
+  const [allApps, today, v, admin] = await Promise.all([getPortfolio(), getToday(), getVocab(), isAdmin()]);
   const techs = await prisma.technology.findMany({ orderBy: [{ family: "asc" }, { name: "asc" }] });
 
   // Filters: which apps count (area), which groups and support states show.
@@ -49,6 +50,7 @@ export default async function TechnologyPage({ searchParams }: PageProps<"/techn
     }
   const inUse = techs.filter((t) => usage.has(t.id) || targets.has(t.id));
   const used = inUse.filter(keep);
+  const unused = admin && !fArea ? techs.filter((t) => !usage.has(t.id) && !targets.has(t.id) && keep(t)) : [];
   const areaOptions = [...new Map(allApps.map((a) => [a.area.code, a.area])).values()].sort((x, y) => x.name.localeCompare(y.name)).map((ar) => ({ value: ar.code, label: ar.name }));
 
   const endedTech = inUse.filter((t) => usage.has(t.id) && supportStatus(t, today) === "ended");
@@ -60,7 +62,7 @@ export default async function TechnologyPage({ searchParams }: PageProps<"/techn
 
   return (
     <div>
-      <PageHeader eyebrow={v.technology} title="Support runway" sub="Every technology in the portfolio against its vendor support dates. Click a count to see the apps." right={<AdminEditLink href="/admin/technology" />} />
+      <PageHeader eyebrow={v.technology} title="Support runway" sub="Every technology in the portfolio against its vendor support dates. Click a name for its details, or a count for the apps." right={<AdminEditLink href="/technology/new" label="+ Add technology" />} />
       <FilterBar
         params={sp}
         filters={[
@@ -71,7 +73,7 @@ export default async function TechnologyPage({ searchParams }: PageProps<"/techn
         shown={`${plural(used.length, "technology", "technologies")} of ${inUse.length}`}
       />
 
-      <div className="mb-5 grid grid-cols-3 gap-4">
+      <div className="mb-5 grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="panel bg-gradient-to-br from-risk-soft to-panel p-5">
           <div className="lbl">Out of support now</div>
           <div className="mt-2 text-[15px] text-ink-2"><span className="mr-1 text-[32px] font-semibold text-ink">{endedApps.size}</span> {endedApps.size === 1 ? "app" : "apps"} on {plural(endedTech.length, "technology", "technologies")}</div>
@@ -86,8 +88,8 @@ export default async function TechnologyPage({ searchParams }: PageProps<"/techn
         </div>
       </div>
 
-      <section className="panel p-6">
-        <div className="mb-3 flex gap-5 text-[12.5px] text-mute">
+      <section className="panel p-5 sm:p-6">
+        <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-[12.5px] text-mute">
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-bar-ok" />Full support</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: "repeating-linear-gradient(135deg,#d99a2b 0 4px,#6b4a14 4px 8px)" }} />Security fixes only</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-bar-end" />Already ended</span>
@@ -114,6 +116,7 @@ export default async function TechnologyPage({ searchParams }: PageProps<"/techn
                   return {
                     ...t,
                     key: t.id,
+                    href: `/technology/${t.id}`,
                     target: isTarget,
                     name: isTarget ? `${t.name} · target` : t.name,
                     sub: isTarget ? "recommended upgrade" : undefined,
@@ -136,12 +139,22 @@ export default async function TechnologyPage({ searchParams }: PageProps<"/techn
         {undated.length === 0 && <p className="text-[13.5px] text-mute">Every technology in use has vendor dates.</p>}
         <div className="flex flex-wrap gap-2">
           {undated.map((t) => (
-            <Link key={t.id} href={appsHref(t.name)} className="chip hover:border-faint">
+            <Link key={t.id} href={`/technology/${t.id}`} className="chip hover:border-faint">
               {t.name} · {usage.has(t.id) ? plural(usage.get(t.id)!.size, "app") : "upgrade target"} <span className="text-faint">· {t.supportNote ?? "confirm vendor support"}</span>
             </Link>
           ))}
         </div>
       </section>
+      {unused.length > 0 && (
+        <details className="panel mt-5 p-5">
+          <summary className="cursor-pointer text-[15px] font-semibold">Known, but on no app ({unused.length})</summary>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {unused.map((t) => (
+              <Link key={t.id} href={`/technology/${t.id}`} className="chip hover:border-faint">{t.name}</Link>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

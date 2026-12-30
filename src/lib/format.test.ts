@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, appHref, daysBetween, firstParam, plural, primaryLink, repoName, repoRef, repoUrl } from "./format";
+import { ago, appHref, daysBetween, firstParam, plainParams, plural, primaryLink, repoName, repoRef, repoUrl } from "./format";
 import { calendarDay } from "./scoring";
 
 describe("format helpers", () => {
@@ -70,5 +70,12 @@ describe("repository names", () => {
     expect(primaryLink([l("a/old", false, 9), l("a/main", true, 1), l("a/new", false, 20)], "repository")?.externalRef).toBe("a/main");
     expect(primaryLink([l("a/old", false, 1), l("a/new", false, 20)], "repository")?.externalRef).toBe("a/new");
     expect(primaryLink([l("a/gone", true, 30, "rejected"), l("job", true, 1, "linked", "pipeline")], "repository")).toBeNull();
+  });
+});
+
+describe("search params", () => {
+  it("never repeats a notice, and drops what the database refuses", () => {
+    expect(plainParams({ q: "hub", saved: "1", empty: "", list: ["a", "b"] })).toEqual({ q: "hub", list: "a" });
+    expect(firstParam("a\u0000b")).toBe("ab");
   });
 });

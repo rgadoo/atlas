@@ -18,10 +18,14 @@ const SESSION_MS = SESSION_HOURS * 3_600_000;
 
 export type KeyStatus = "ok" | "missing" | "short";
 
-export function keyStatus(key: string | undefined): KeyStatus {
+/** The shortest key allowed where other machines can reach Atlas: long enough that guessing is hopeless. */
+export const MIN_SHARED_KEY_LENGTH = 16;
+
+/** `shared`: Atlas sits behind a proxy, so more than one computer can reach it. */
+export function keyStatus(key: string | undefined, shared = false): KeyStatus {
   const k = key?.trim() ?? "";
   if (!k) return "missing";
-  return k.length < MIN_KEY_LENGTH ? "short" : "ok";
+  return k.length < (shared ? MIN_SHARED_KEY_LENGTH : MIN_KEY_LENGTH) ? "short" : "ok";
 }
 
 /** True when the typed key is the configured one. Fixed-length digests, compared in constant time. */
@@ -89,5 +93,13 @@ export class AttemptLimiter {
 
 /** Where to go after unlocking: only a path inside Atlas, never another site. */
 export function safeNext(next: unknown): string {
-  return typeof next === "string" && /^\/(?![/\\])[\x21-\x7e]{0,200}$/.test(next) ? next : "/admin";
+  return safePath(next) ?? "/admin";
+}
+
+/** The path if it stays inside Atlas, otherwise null. Long enough for a question with many filters. */
+export function safePath(path: unknown): string | null {
+  if (typeof path !== "string" || !/^\/(?![/\\])[\x21-\x7e]{0,2000}$/.test(path)) return null;
+  // Read it the way a browser will: "/.//other.example" and "/x/..//other.example" also come out as another site.
+  const u = new URL(path, "http://atlas.local");
+  return u.origin === "http://atlas.local" && !u.pathname.startsWith("//") ? path : null;
 }

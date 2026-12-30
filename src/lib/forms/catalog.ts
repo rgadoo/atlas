@@ -4,6 +4,7 @@
  * Field history through screenChange.
  */
 import type { Db } from "@/lib/db";
+import { sameText } from "@/lib/same-text";
 import type { Prisma } from "@/generated/prisma/client";
 import { screenChange } from "@/lib/changes";
 import { familyAndVersion } from "@/lib/import/cells";
@@ -33,7 +34,7 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 /** The team with this name (any case), made if it doesn't exist; null for an empty name. */
 async function teamId(tx: Db | Tx, name: string): Promise<string | null> {
   if (!name) return null;
-  const found = await tx.team.findFirst({ where: { name: { equals: name, mode: "insensitive" } }, select: { id: true } });
+  const found = await tx.team.findFirst({ where: { name: sameText(name) }, select: { id: true } });
   return found?.id ?? (await tx.team.create({ data: { name } })).id;
 }
 
@@ -50,7 +51,7 @@ export function savePerson(db: Db, id: string | null, raw: Raw) {
     if (emailText && !EMAIL.test(emailText)) throw new FormError("That email address doesn't look right.");
     const email = emailText ? emailText.toLowerCase() : null;
     if (email) {
-      const clash = await db.person.findFirst({ where: { email: { equals: email, mode: "insensitive" }, ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { fullName: true } });
+      const clash = await db.person.findFirst({ where: { email: sameText(email), ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { fullName: true } });
       if (clash) throw new FormError(`${clash.fullName} already has that email address.`);
     }
     const team = text(raw, "team", "Team");
@@ -99,6 +100,9 @@ export function fillPosition(db: Db, id: string, personIdRaw: unknown) {
     if (!person) throw new FormError("Pick who filled it.");
     const apps = await appsOf(db, { assignments: { some: { positionId: pos.id } } });
     await screenChange(db, apps, async (tx) => {
+      // Claimed first: when two people fill it at once, only one of them does.
+      const mine = await tx.position.updateMany({ where: { id: pos.id, status: "open" }, data: { status: "filled", filledByPersonId: person.id } });
+      if (!mine.count) throw new FormError("Someone else just filled this position. Reload the page to see who.");
       for (const a of await tx.assignment.findMany({ where: { positionId: pos.id } })) {
         const already = await tx.assignment.findFirst({ where: { applicationId: a.applicationId, role: a.role, personId: person.id } });
         if (already) {
@@ -107,9 +111,7 @@ export function fillPosition(db: Db, id: string, personIdRaw: unknown) {
           await tx.assignment.delete({ where: { id: a.id } });
         } else await tx.assignment.update({ where: { id: a.id }, data: { personId: person.id, positionId: null } });
       }
-      await tx.position.update({ where: { id: pos.id }, data: { status: "filled", filledByPersonId: person.id } });
-    });
-    for (const applicationId of apps) await db.activity.create({ data: { applicationId, kind: "edit", summary: `${person.fullName} filled the open ${pos.title} position`, actor: "Screen edit" } });
+    }, { note: () => apps.map((applicationId) => ({ applicationId, kind: "edit" as const, summary: `${person.fullName} filled the open ${pos.title} position`, actor: "Screen edit" })) });
     return { name: person.fullName };
   });
 }
@@ -134,7 +136,7 @@ export function saveTechnology(db: Db, id: string | null, raw: Raw, today = new 
     const existing = id ? await db.technology.findUnique({ where: { id } }) : null;
     if (id && !existing) throw new FormError("This technology was removed.");
     const name = text(raw, "name", "Name", { required: true });
-    const clash = await db.technology.findFirst({ where: { name: { equals: name, mode: "insensitive" }, ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { id: true } });
+    const clash = await db.technology.findFirst({ where: { name: sameText(name), ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { id: true } });
     if (clash) throw new FormError(`${name} is already in the list.`);
     const guess = familyAndVersion(name);
     const supportEnd = day(raw, "supportEnd", "End of support");
@@ -181,8 +183,8 @@ export function saveArea(db: Db, id: string | null, raw: Raw) {
     const code = text(raw, "code", "Code", { required: true, max: 12 });
     if (code !== existing?.code && !AREA_CODE.test(code)) throw new FormError("Code: up to 12 letters or digits, and - _ . after the first.");
     const others = existing ? { NOT: { id: existing.id } } : {};
-    if (await db.businessArea.findFirst({ where: { name: { equals: name, mode: "insensitive" }, ...others } })) throw new FormError(`There is already an area called ${name}.`);
-    if (await db.businessArea.findFirst({ where: { code: { equals: code, mode: "insensitive" }, ...others } })) throw new FormError(`Another area already uses the code ${code}.`);
+    if (await db.businessArea.findFirst({ where: { name: sameText(name), ...others } })) throw new FormError(`There is already an area called ${name}.`);
+    if (await db.businessArea.findFirst({ where: { code: sameText(code), ...others } })) throw new FormError(`Another area already uses the code ${code}.`);
     const color = text(raw, "color", "Colour", { max: 7 }) || "#8B93A1";
     if (!COLOR.test(color)) throw new FormError("Colour should look like #3B82F6.");
     const orderText = text(raw, "sortOrder", "Order", { max: 4 });
@@ -228,7 +230,7 @@ async function end(tx: Db | Tx, raw: Raw, side: "from" | "to"): Promise<{ appId:
   }
   if (v === "new") {
     const name = text(raw, `${side}New`, `${label} (outside system name)`, { required: true });
-    const found = await tx.externalSystem.findFirst({ where: { name: { equals: name, mode: "insensitive" } }, select: { id: true, name: true } });
+    const found = await tx.externalSystem.findFirst({ where: { name: sameText(name) }, select: { id: true, name: true } });
     const ext = found ?? (await tx.externalSystem.create({ data: { name } }));
     return { appId: null, extId: ext.id, label: ext.name };
   }

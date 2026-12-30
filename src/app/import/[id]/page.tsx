@@ -9,7 +9,10 @@ import { ago, appHref, firstParam, fullDate, plural } from "@/lib/format";
 import { planForRun } from "@/lib/import/apply";
 import { calendarDay } from "@/lib/scoring";
 import { FIELDS } from "@/lib/import/fields";
-import type { Plan, RowPlan } from "@/lib/import/plan";
+import { factKey } from "@/lib/facts/fields";
+import { EMPTY, toQuery } from "@/lib/facts/query";
+import { addedChoice, NEW_FIELD, readColumnMap, type Plan, type RowPlan } from "@/lib/import/plan";
+import { TYPE_LABEL } from "@/lib/facts/values";
 import { PageHeader, Panel, Stat } from "@/components/ui";
 import { applyImport, discardImport, saveColumns, saveDecisions } from "../actions";
 import { ApplyButton } from "./apply-button";
@@ -49,18 +52,26 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
 
   if (run.status !== "draft") {
     const events = run.status === "applied" ? await prisma.activity.findMany({ where: { detail: { path: ["runId"], equals: run.id }, applicationId: { not: null } }, include: { application: true }, orderBy: { occurredAt: "asc" } }) : [];
+    const keys = readColumnMap(run.columnMap).added.filter((k): k is string => !!k);
+    const filled = run.status === "applied" && keys.length ? await prisma.customField.findMany({ where: { key: { in: keys }, archivedAt: null }, orderBy: { sortOrder: "asc" }, select: { key: true, label: true } }) : [];
     const c = (run.counts ?? {}) as Partial<Plan["counts"]> & { added?: number; updated?: number };
     return (
       <div>
-        <PageHeader eyebrow="Import" title={run.fileName} sub={run.status === "applied" ? `Applied ${fullDate(calendarDay(run.appliedAt!))} · ${ago(run.appliedAt!, today)}` : "Discarded: nothing from this file was saved."} right={<Link href="/import" className="btn">All imports</Link>} />
+        <PageHeader eyebrow="Import" title={run.fileName} sub={run.status === "applied" ? `Applied ${fullDate(calendarDay(run.appliedAt!))} · ${ago(run.appliedAt!, today)}` : "Discarded: nothing from this file was saved."} right={<Link href="/data" className="btn">← Add data</Link>} />
         {run.status === "applied" && (
           <>
-            <div className="mb-5 grid grid-cols-4 gap-3">
+            <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Stat label="Apps added" value={c.added ?? 0} />
               <Stat label="Apps updated" value={c.updated ?? 0} />
               <Stat label="New people" value={c.newPeople ?? 0} />
               <Stat label="Rows that needed a look" value={c.issues ?? 0} tone={c.issues ? "warn" : undefined} />
             </div>
+            {filled.length > 0 && (
+              <p className="mb-5 rounded-[10px] border border-ok-line bg-ok-bg px-4 py-3 text-[14px] text-ok-ink">
+                This file filled {filled.map((f) => f.label).join(", ")}.{" "}
+                <Link className="font-medium underline" href={`/find?${toQuery({ ...EMPTY, columns: ["area", ...filled.map((f) => factKey(f.key))] })}`}>See and filter them in Find and report</Link>
+              </p>
+            )}
             <Panel title="What changed" sub={plural(events.length, "app")}>
               {events.length === 0 ? (
                 <p className="text-[13.5px] text-mute">Nothing in this file differed from Atlas.</p>
@@ -69,9 +80,9 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
                   {events.map((e) => (
                     <li key={e.id} className="flex gap-3 py-2.5 text-[13.5px]">
                       {e.application && !e.application.archivedAt ? (
-                        <Link href={appHref(e.application.code)} className="w-[260px] flex-none truncate font-medium hover:text-accent-ink">{e.application.name}</Link>
+                        <Link href={appHref(e.application.code)} className="w-[130px] flex-none truncate sm:w-[260px] font-medium hover:text-accent-ink">{e.application.name}</Link>
                       ) : (
-                        <span className="w-[260px] flex-none truncate font-medium">{e.application?.name}</span>
+                        <span className="w-[130px] flex-none truncate sm:w-[260px] font-medium">{e.application?.name}</span>
                       )}
                       <span className="text-mute">{((e.detail as { changes?: string[] } | null)?.changes ?? []).join(" · ") || "Added"}</span>
                     </li>
@@ -87,6 +98,8 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
 
   const { sheets, map, sheet, plan } = await planForRun(prisma, run);
   const techs = await prisma.technology.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }], select: { id: true, name: true, category: true } });
+  const added = await prisma.customField.findMany({ where: { archivedAt: null }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }], select: { key: true, label: true } });
+  const choice = (i: number) => map.columns[i] ?? (map.added[i] ? addedChoice(map.added[i]!) : "");
   const rows = sheet?.rows ?? [];
   const headers = rows[map.headerRow] ?? [];
   const error = firstParam(sp.error);
@@ -99,7 +112,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
 
   return (
     <div className="pb-24">
-      <PageHeader eyebrow="Import · review" title={run.fileName} sub={`Uploaded ${ago(run.createdAt, today)}. Nothing in Atlas has changed yet.`} right={<Link href="/import" className="btn">All imports</Link>} />
+      <PageHeader eyebrow="Import · review" title={run.fileName} sub={`Uploaded ${ago(run.createdAt, today)}. Nothing in Atlas has changed yet.`} right={<Link href="/data" className="btn">← Add data</Link>} />
 
       {error && <p role="alert" className="mb-5 rounded-[10px] border border-risk-line bg-risk-bg px-3.5 py-2.5 text-[13.5px] text-risk-ink">{error}</p>}
 
@@ -113,7 +126,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
             {sheets.length > 1 && (
               <label className="flex flex-col gap-1">
                 <span className="lbl">Sheet</span>
-                <select name="sheet" defaultValue={map.sheet} className="field min-w-[200px]">
+                <select name="sheet" defaultValue={map.sheet} className="field max-w-full">
                   {sheets.map((s, i) => <option key={i} value={i}>{s.name} ({plural(Math.max(0, s.rows.length - 1), "row")})</option>)}
                 </select>
               </label>
@@ -121,7 +134,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
             {sheets.length === 1 && <input type="hidden" name="sheet" value={0} />}
             <label className="flex flex-col gap-1">
               <span className="lbl">Headers are in</span>
-              <select name="headerRow" defaultValue={map.headerRow} className="field min-w-[320px]">
+              <select name="headerRow" defaultValue={map.headerRow} className="field w-full max-w-[420px]">
                 {rows.slice(0, 20).map((r, i) => (
                   <option key={i} value={i}>Row {i + 1}: {r.filter(Boolean).slice(0, 3).join(" · ").slice(0, 60) || "(empty)"}</option>
                 ))}
@@ -129,8 +142,8 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
             </label>
             <span className="pb-2 text-mute">{plural(Math.max(0, rows.length - map.headerRow - 1), "row")} below the headers</span>
           </div>
-          <div className="overflow-hidden rounded-[10px] border border-line">
-            <table className="w-full text-[13px]">
+          <div className="overflow-x-auto rounded-[10px] border border-line">
+            <table className="w-full min-w-[560px] text-[13px]">
               <thead>
                 <tr className="bg-panel-2 text-left">
                   <th className="lbl px-3 py-2 font-medium">Your column</th>
@@ -144,8 +157,14 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
                     <td className="px-3 py-2 font-medium">{h || <span className="text-faint">Column {i + 1} (no header)</span>}</td>
                     <td className="max-w-0 truncate px-3 py-2 font-mono text-[12px] text-mute" title={examples(i).join("\n")}>{examples(i).join(" · ") || "—"}</td>
                     <td className="px-3 py-1.5">
-                      <select name={`col_${i}`} defaultValue={map.columns[i] ?? ""} className={`field w-full ${map.columns[i] ? "" : "text-faint"}`} aria-label={`What “${h || `column ${i + 1}`}” holds`}>
+                      <select name={`col_${i}`} defaultValue={choice(i)} className={`field w-full ${choice(i) ? "" : "text-faint"}`} aria-label={`What “${h || `column ${i + 1}`}” holds`}>
                         <option value="">Ignore</option>
+                        <option value={addedChoice(NEW_FIELD)}>Keep as a new field</option>
+                        {added.length > 0 && (
+                          <optgroup label="Fields you added">
+                            {added.map((f) => <option key={f.key} value={addedChoice(f.key)}>{f.label}</option>)}
+                          </optgroup>
+                        )}
                         {GROUPS.map((g) => (
                           <optgroup key={g} label={g}>
                             {FIELDS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
@@ -158,17 +177,25 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
               </tbody>
             </table>
           </div>
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <button className="btn">Update the review</button>
+            {headers.some((h, i) => h.trim() && !choice(i)) && (
+              <button name="keep" value="rest" className="btn">Keep the ignored columns as new fields</button>
+            )}
             <span className="text-[13px] text-mute">Changing the sheet or the header row guesses the columns again.</span>
           </div>
         </form>
+        {plan.newFields.length > 0 && (
+          <p className="mt-3 text-[13.5px] text-ink-2">
+            New fields, ready to filter and report on once applied: {plan.newFields.map((f) => `${f.label} (${TYPE_LABEL[f.type].toLowerCase()})`).join(", ")}.
+          </p>
+        )}
         {plan.mappingIssues.map((m) => <p key={m} className="mt-3 text-[13.5px] text-watch">{m}</p>)}
       </Panel>
 
       {!plan.mappingIssues.length && (
         <>
-          <div className="mb-5 grid grid-cols-6 gap-3">
+          <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             <Stat label="New apps" value={plan.counts.new} />
             <Stat label="Updated" value={plan.counts.update} />
             <Stat label="No change" value={plan.counts.same} />
@@ -213,8 +240,8 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
                 {plan.techQuestions.length > 0 && (
                   <div className="mb-4">
                     <h3 className="lbl mb-2">Technology Atlas doesn&apos;t recognise</h3>
-                    <div className="overflow-hidden rounded-[10px] border border-line">
-                      <table className="w-full text-[13px]">
+                    <div className="overflow-x-auto rounded-[10px] border border-line">
+                      <table className="w-full min-w-[640px] text-[13px]">
                         <tbody>
                           {plan.techQuestions.map((q) => (
                             <tr key={q.key} className="border-t border-line first:border-0">
@@ -269,8 +296,8 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
             {shown.length === 0 ? (
               <p className="text-[13.5px] text-mute">{showKey === "issues" ? "No row needs a look." : "Every row already matches Atlas."}</p>
             ) : (
-              <div className="overflow-hidden rounded-[10px] border border-line">
-                <table className="w-full text-[13px]">
+              <div className="overflow-x-auto rounded-[10px] border border-line">
+                <table className="w-full min-w-[720px] text-[13px]">
                   <thead>
                     <tr className="bg-panel-2 text-left">
                       <th className="lbl w-[60px] px-3 py-2 font-medium">Row</th>
@@ -302,7 +329,7 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
             )}
           </Panel>
 
-          <div className="mb-5 grid grid-cols-2 gap-5">
+          <div className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
             <Panel title="Also added" sub="Created when you apply">
               <dl className="grid grid-cols-[140px_1fr] gap-y-2 text-[13.5px]">
                 <dt className="text-mute">{v.businessAreas}</dt>
@@ -332,8 +359,8 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
       )}
 
       {/* ── Apply ── */}
-      <div className="fixed right-0 bottom-0 left-[232px] z-10 border-t border-line bg-bg/95 px-8 py-3.5 backdrop-blur">
-        <div className="flex items-center gap-3">
+      <div className="fixed right-0 bottom-0 left-0 lg:left-[232px] z-10 border-t border-line bg-bg/95 px-4 py-3.5 sm:px-8 backdrop-blur">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="text-[13.5px]">
             {plan.mappingIssues.length ? (
               <span className="text-watch">Choose the app name column first.</span>
@@ -344,7 +371,9 @@ export default async function ImportRunPage({ params, searchParams }: PageProps<
                 Ready: <b>{plan.counts.new}</b> new, <b>{plan.counts.update}</b> updated{plan.counts.skipped ? <span className="text-mute">, {plural(plan.counts.skipped, "row")} skipped</span> : ""}.
               </span>
             ) : (
-              <span className="text-mute">Nothing to change: Atlas already matches this file.</span>
+              <span className="text-mute">
+                {headers.some((h, i) => h.trim() && !choice(i)) ? "Nothing new in the columns you chose. The ignored ones aren't saved unless you keep them as fields." : "Nothing to change: Atlas already matches this file."}
+              </span>
             )}
           </div>
           <form action={discardImport} className="ml-auto">

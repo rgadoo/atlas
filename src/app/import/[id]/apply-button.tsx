@@ -7,12 +7,20 @@ import { useEffect, useState } from "react";
  * (marked data-review) has changes that weren't saved, it stays disabled and says why.
  */
 export function ApplyButton({ label, disabled }: { label: string; disabled: boolean }) {
-  const [unsaved, setUnsaved] = useState(false);
+  const [dirty, setDirty] = useState<readonly Element[]>([]);
+  const unsaved = dirty.length > 0;
 
   useEffect(() => {
-    const inReview = (t: EventTarget | null) => t instanceof Element && t.closest("form[data-review]") !== null;
-    const onChange = (e: Event) => inReview(e.target) && setUnsaved(true);
-    const onSubmit = (e: Event) => inReview(e.target) && setUnsaved(false);
+    const review = (t: EventTarget | null) => (t instanceof Element ? t.closest("form[data-review]") : null);
+    const onChange = (e: Event) => {
+      const form = review(e.target);
+      if (form) setDirty((d) => (d.includes(form) ? d : [...d, form]));
+    };
+    // Only the form that was sent is saved: the other may still hold changes.
+    const onSubmit = (e: Event) => {
+      const form = review(e.target);
+      if (form) setDirty((d) => d.filter((x) => x !== form));
+    };
     document.addEventListener("change", onChange);
     document.addEventListener("submit", onSubmit);
     return () => {

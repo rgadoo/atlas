@@ -6,8 +6,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { Db } from "@/lib/db";
 import { diffFields, readAppFields, saveChanges } from "@/lib/changes";
 import { calendarDay } from "@/lib/scoring";
+import { feedForFile } from "@/lib/forms/feeds";
 import { familyAndVersion, makeCode } from "./cells";
-import { readColumnMap, readDecisions, planImport, LINK_FIELDS, type Assignee, type Plan, type Snapshot } from "./plan";
+import { readColumnMap, readDecisions, planImport, storeColumnMap, LINK_FIELDS, type Assignee, type Plan, type Snapshot } from "./plan";
 import type { Role } from "./fields";
 import type { SheetRows } from "./read";
 
@@ -20,11 +21,14 @@ export async function loadSnapshot(db: Db | Tx): Promise<Snapshot> {
       assignments: { include: { position: true } },
       stack: { where: { status: "current" } },
       sourceLinks: { where: { status: "linked" } },
+      facts: { include: { field: { select: { key: true } } } },
     },
   });
   const areas = await db.businessArea.findMany();
   const people = await db.person.findMany({ select: { id: true, fullName: true, aliases: true }, orderBy: { createdAt: "asc" } });
   const techs = await db.technology.findMany({ select: { id: true, name: true, category: true, aliases: true } });
+  // Archived fields too: their names stay taken, and a sheet that fills one brings it back.
+  const fields = await db.customField.findMany({ select: { key: true, label: true, type: true, options: true }, orderBy: { sortOrder: "asc" } });
   return {
     apps: apps.map((a) => ({
       id: a.id,
@@ -38,7 +42,9 @@ export async function loadSnapshot(db: Db | Tx): Promise<Snapshot> {
       assignments: a.assignments.map((x) => ({ role: x.role, personId: x.personId, positionTitle: x.position?.title ?? null, positionOpen: x.position?.status === "open", isPrimary: x.isPrimary })),
       stack: a.stack.map((s) => s.technologyId),
       links: a.sourceLinks.map((l) => ({ kind: l.linkKind, ref: l.externalRef })),
+      facts: Object.fromEntries(a.facts.map((f) => [f.field.key, f.value])),
     })),
+    fields,
     areas,
     people,
     techs,
@@ -66,6 +72,9 @@ export class ApplyError extends Error {}
 export async function applyRun(db: Db, runId: string, today = new Date()) {
   return db.$transaction(
     async (tx) => {
+      // One import at a time, and none in the middle of somebody's save: the review below must match what is written.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7264001)`;
+      await tx.$queryRaw`SELECT "id" FROM "application" ORDER BY "id" FOR UPDATE`;
       const run = await tx.changeSet.findUnique({ where: { id: runId } });
       if (!run || run.source !== "import" || run.status !== "draft") throw new ApplyError("This import was already applied or discarded.");
       const claim = await tx.changeSet.updateMany({ where: { id: runId, status: "draft" }, data: { status: "applied", appliedAt: today } });
@@ -75,7 +84,15 @@ export async function applyRun(db: Db, runId: string, today = new Date()) {
       if (plan.mappingIssues.length) throw new ApplyError(plan.mappingIssues[0]);
       if (plan.blocking) throw new ApplyError("Answer the questions about people first.");
       const result = await writePlan(tx, plan, run.fileName ?? "spreadsheet", run.id, today);
-      await tx.changeSet.update({ where: { id: runId }, data: { counts: { ...plan.counts, ...result } } });
+      // Columns that became fields now point at them, so the next copy of this sheet fills the same ones.
+      if (plan.newFields.length) {
+        const map = readColumnMap(run.columnMap);
+        for (const f of plan.newFields) map.added[f.column] = f.key;
+        await tx.changeSet.update({ where: { id: runId }, data: { columnMap: storeColumnMap(map) } });
+      }
+      // The file is now a source of its own, unless the person said which one it belongs to.
+      const feedId = run.feedId ?? (await feedForFile(tx, run.fileName));
+      await tx.changeSet.update({ where: { id: runId }, data: { feedId, counts: { ...plan.counts, ...result } } });
       return result;
     },
     { timeout: 120_000, maxWait: 10_000 },
@@ -107,6 +124,20 @@ async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, to
     return a.id;
   };
   for (const name of plan.newAreas) await ensureArea(name);
+
+  // Added fields: new ones, then new answers on the lists of those that exist.
+  let fieldOrder = ((await tx.customField.aggregate({ _max: { sortOrder: true } }))._max.sortOrder ?? -1) + 1;
+  // Fields from one sheet are listed together, under its name.
+  const sheetName = fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").trim().slice(0, 40);
+  const groupName = sheetName ? sheetName.charAt(0).toUpperCase() + sheetName.slice(1) : undefined;
+  for (const f of plan.newFields) await tx.customField.create({ data: { groupName, key: f.key, label: f.label, type: f.type, options: f.options, sortOrder: fieldOrder++ } });
+  for (const o of plan.newOptions) {
+    const f = await tx.customField.findUnique({ where: { key: o.key }, select: { options: true } });
+    if (f && !f.options.includes(o.option)) await tx.customField.update({ where: { key: o.key }, data: { options: { push: o.option } } });
+  }
+  const answered = [...new Set(plan.rows.flatMap((r) => Object.keys(r.write?.facts ?? {})))];
+  await tx.customField.updateMany({ where: { key: { in: answered }, archivedAt: { not: null } }, data: { archivedAt: null } });
+  const fieldId = new Map((await tx.customField.findMany({ where: { key: { in: answered } }, select: { id: true, key: true } })).map((f) => [f.key, f.id]));
 
   // Technology: new entries, then the spellings learned during review.
   const newTechId = new Map<string, string>();
@@ -144,6 +175,8 @@ async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, to
   let added = 0;
   let updated = 0;
   for (const row of plan.rows) {
+    // An answer the sheet repeats unchanged is still confirmed by it: its date moves on.
+    if (row.status === "same" && row.write?.appId) await saveFacts(tx, row.write.appId, row.write.facts, fieldId, fileName, day);
     if (row.status !== "new" && row.status !== "update") continue;
     const w = row.write!;
     const areaId = w.area ? ("id" in w.area ? w.area.id : await ensureArea(w.area.newName)) : undefined;
@@ -183,6 +216,8 @@ async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, to
       });
     }
 
+    await saveFacts(tx, appId, w.facts, fieldId, fileName, day);
+
     await tx.activity.create({
       data: {
         applicationId: appId,
@@ -205,6 +240,13 @@ async function writePlan(tx: Tx, plan: Plan, fileName: string, runId: string, to
     },
   });
   return { added, updated };
+}
+
+async function saveFacts(tx: Tx, applicationId: string, facts: Record<string, string>, fieldId: ReadonlyMap<string, string>, source: string, asOf: Date) {
+  for (const [key, value] of Object.entries(facts)) {
+    const id = fieldId.get(key)!;
+    await tx.fieldValue.upsert({ where: { fieldId_applicationId: { fieldId: id, applicationId } }, update: { value, source, asOf }, create: { fieldId: id, applicationId, value, source, asOf } });
+  }
 }
 
 /**

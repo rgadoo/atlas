@@ -1,5 +1,5 @@
 /**
- * Fictional sample portfolio: 68 apps, 41 people, 7 teams, 7 open positions.
+ * Fictional sample portfolio: a made-up company with its apps, people, teams and open positions.
  * Every name here is made up. Real data is loaded through Import, never here.
  *
  *   npx tsx prisma/seed.ts            wipe and reload the sample data
@@ -11,6 +11,7 @@ import { createPrisma } from "../src/lib/db";
 import { M, READINESS, readinessMetric } from "../src/lib/metrics";
 import { loadPortfolio } from "../src/lib/portfolio";
 import { TECH, techRow } from "./catalog";
+import { addSampleContacts } from "./sample-contacts";
 import { databaseState } from "./seed-guard";
 
 const db = createPrisma();
@@ -98,8 +99,8 @@ type AppSpec = [code: string, name: string, profile: string, tier: number | null
 const APPS: Record<string, AppSpec[]> = {
   FIN: [
     ["BHB", "Billing Hub", "N8", 1, "Team Ledger", "Central billing: invoices, payments and reconciliation for six business units.", ["PII", "payments"]],
-    ["PRH", "Payment Report Handler", "WG", 2, "Team Ledger", "Builds the nightly payment reports sent to accounting.", ["payments"]],
-    ["VTB", "Vendor 1099 Builder", "WG", 2, "Team Ledger", "Produces year-end tax forms for vendors.", ["PII"]],
+    ["PRH", "Nightly Payment Reports", "WG", 2, "Team Ledger", "Builds the nightly payment reports sent to accounting.", ["payments"]],
+    ["VTB", "Vendor Tax Forms", "WG", 2, "Team Ledger", "Produces year-end tax forms for vendors.", ["PII"]],
     ["CPX", "Capex Tracker", "AC", 3, "Team Abacus", "Tracks capital projects, spending and approval deadlines."],
     ["BPL", "Budget Planner", "M22", 3, "Team Abacus", "Annual budget requests and revisions by business unit."],
     ["CAE", "Cost Allocation Engine", "W19", 2, "Team Ledger", "Splits shared costs across cost centres each month."],
@@ -269,7 +270,7 @@ async function main() {
   };
   for (const [team, devs] of Object.entries(DEVELOPERS)) for (const [n, title] of devs) await addPerson(n, title, team);
   for (const n of ARCHITECTS) await addPerson(n, "Principal Architect");
-  for (const n of new Set(Object.values(MANAGERS))) await addPerson(n, "Dev Manager");
+  for (const n of new Set(Object.values(MANAGERS))) await addPerson(n, "Technology Owner");
   for (const n of new Set(Object.values(OWNERS).flat())) await addPerson(n, "Business Owner");
 
   // Technology
@@ -403,7 +404,7 @@ async function main() {
       },
     });
 
-  // Assessments: 56 of 68 apps
+  // Assessments: most apps, not all
   const codes = Object.keys(appId);
   const notAssessed = new Set(["ASR", "SVC", "FBW", "SST", "PLX", "SSE", "EXS", "PMF", "FMB", "SCS", "ALS", "MTP"]);
   for (const code of codes) {
@@ -415,7 +416,7 @@ async function main() {
         assessedBy: "You",
         knowledgeScore: code === "BHB" ? 30 : code === "CPX" ? 25 : int(35, 90),
         timeDecision: code === "BHB" ? "invest" : pick(["tolerate", "invest", "migrate", "tolerate", "invest", "eliminate"] as const),
-        summary: code === "BHB" ? "Critical app on .NET 8, which is now out of support. Knowledge sits with one lead developer." : "",
+        summary: code === "BHB" ? "Critical app on .NET 8, which its maker no longer fixes. Knowledge sits with one lead developer." : "",
       },
     });
   }
@@ -429,6 +430,7 @@ async function main() {
   const dormant = new Set(["RSR", "ADV"]);
   const slow = new Set(["PRH", "VTB", "PLN", "EIH", "LYL", "ORO", "INS", "PRB"]);
 
+  const release: Record<string, string> = {};
   for (const code of codes) {
     const name = Object.values(APPS).flat().find((a) => a[0] === code)![1];
     const repo = code === "PRH" ? "payment-report" : code === "WMS" ? "warehouse-mgr" : slug(name);
@@ -441,7 +443,7 @@ async function main() {
       sig(code, "github", M.prsOpen, { num: code === "BHB" ? 5 : int(0, 6) });
       sig(code, "github", M.contributors90d, { num: code === "BHB" ? 3 : commits90d ? int(1, 4) : 0 });
       sig(code, "github", M.branchProtection, { text: chance(0.75) || code === "BHB" ? "on" : "off", status: "ok" });
-      sig(code, "github", M.lastRelease, { text: code === "BHB" ? "v4.12.0" : `v${int(1, 6)}.${int(0, 20)}.${int(0, 9)}` });
+      sig(code, "github", M.lastRelease, { text: (release[code] = code === "BHB" ? "v4.12.0" : `v${int(1, 6)}.${int(0, 20)}.${int(0, 9)}`) });
       // 26 weeks of commits for sparklines; the last 13 weeks add up to roughly commits90d
       const weekly = Array.from({ length: 26 }, (_, w) => {
         const base = w >= 13 ? commits90d / 13 : (commits90d / 13) * (0.6 + rand() * 0.8);
@@ -465,21 +467,21 @@ async function main() {
       const outcome = code === "BHB" ? "unstable" : pick(["success", "success", "success", "success", "unstable", "failed"] as const);
       const stages = ["Checkout", "Build", "Unit tests", "Veracode scan", "Deploy · test", "Deploy · prod"].map((s, i) => ({
         name: s,
-        result: outcome === "success" ? (i === 5 ? "awaiting" : "passed") : outcome === "unstable" ? (i === 3 ? "failed" : i === 5 ? "awaiting" : "passed") : i < 2 ? "passed" : i === 2 ? "failed" : "skipped",
+        result: outcome === "success" ? (i === 5 ? "awaiting" : "passed") : outcome === "unstable" ? (i === 2 ? "failed" : i === 5 ? "awaiting" : "passed") : i < 2 ? "passed" : i === 2 ? "failed" : "skipped",
         seconds: code === "BHB" ? [12, 130, 182, 374, 100, 0][i] : int(8, 300),
       }));
       const builds = Array.from({ length: 20 }, (_, i) => (i === 19 ? outcome : chance(0.88) ? "success" : "failed"));
       sig(code, "jenkins", M.lastBuild, { text: outcome, status: outcome === "success" ? "ok" : outcome === "unstable" ? "warn" : "risk", detail: { number: code === "BHB" ? 482 : int(40, 900), branch: "main", stages, recent: builds } });
-      sig(code, "jenkins", M.successRate30d, { num: code === "BHB" ? 90 : int(70, 100) });
+      sig(code, "jenkins", M.successRate30d, { num: Math.round((builds.filter((b) => b === "success").length / builds.length) * 100) });
       sig(code, "jenkins", M.medianDuration, { num: code === "BHB" ? 460 : int(120, 900) });
-      sig(code, "jenkins", M.buildsPerWeek, { num: code === "BHB" ? 14 : int(1, 20) });
+      sig(code, "jenkins", M.buildsPerWeek, { num: code === "BHB" ? 14 : dormant.has(code) ? 0 : int(1, 20) });
       const passed = code === "BHB" ? 1231 : int(80, 2000);
       sig(code, "jenkins", M.testsPassed, { num: passed });
-      sig(code, "jenkins", M.testsFailed, { num: code === "BHB" ? 17 : outcome === "failed" ? int(1, 30) : 0 });
+      sig(code, "jenkins", M.testsFailed, { num: code === "BHB" ? 17 : outcome === "success" ? 0 : int(1, 30) });
       sig(code, "jenkins", M.testsFlaky, { num: code === "BHB" ? 3 : int(0, 4) });
       sig(code, "jenkins", M.testsSkipped, { num: code === "BHB" ? 22 : int(0, 30) });
       sig(code, "jenkins", M.coveragePct, { num: code === "BHB" ? 61 : int(20, 88) });
-      sig(code, "jenkins", M.deployVersion, { text: code === "BHB" ? "v4.12.0" : `v${int(1, 6)}.${int(0, 20)}.0`, detail: { environment: "prod", deployedAt: daysAgo(code === "BHB" ? 6 : int(1, 60)).toISOString() } });
+      sig(code, "jenkins", M.deployVersion, { text: release[code] ?? "v1.0.0", detail: { environment: "prod", deployedAt: daysAgo(code === "BHB" ? 6 : int(1, 60)).toISOString() } });
     }
 
     if (veracodeCodes.includes(code)) {
@@ -516,7 +518,7 @@ async function main() {
 
   // Notes
   const NOTES: [string, "interview" | "question" | "decision" | "risk", string, number][] = [
-    ["BHB", "interview", "Upgrade to .NET 10 not budgeted yet; dev manager estimates 6–8 weeks.", 1],
+    ["BHB", "interview", "Upgrade to .NET 10 not budgeted yet; technology owner estimates 6–8 weeks.", 1],
     ["BHB", "question", "Who owns the daily payment file from the ERP?", 4],
     ["BHB", "risk", "Only the lead developer knows the month-end reconciliation batch.", 9],
     ["BHB", "decision", "Keep on AWS; no move to Azure planned this year.", 15],
@@ -553,9 +555,9 @@ async function main() {
   // Activity feed
   const dormantApp = portfolio.find((a) => a.activity.status === "dormant");
   const FEED: [number, string | null, "score_change" | "note" | "import" | "sync" | "link" | "edit" | "alert", string, string][] = [
-    [2, "BHB", "score_change", "Billing Hub dropped to Critical: Veracode scan failed policy", "Atlas nightly"],
-    [3, "PRH", "note", "You added notes to Payment Report Handler from an interview", "You"],
-    [4, dormantApp?.code ?? null, "alert", `${dormantApp?.name ?? "A repo"} has had no commits for 180 days`, "GitHub sync"],
+    [2, "BHB", "score_change", "Billing Hub dropped to At risk: it failed its security scan", "Atlas nightly"],
+    [3, "PRH", "note", "You added notes to Nightly Payment Reports from an interview", "You"],
+    [4, dormantApp?.code ?? null, "alert", `${dormantApp?.name ?? "A repo"} has had no commits for over six months`, "GitHub sync"],
     [5, null, "import", "4 apps updated from inventory.xlsx re-import", "You"],
     [6, null, "sync", "GitHub sync linked 3 new repositories", "GitHub sync"],
     [8, "BHB", "link", "Jenkins job billing-hub/main linked to Billing Hub", "You"],
@@ -564,6 +566,8 @@ async function main() {
   ];
   for (const [ago, code, kind, summary, actor] of FEED)
     await db.activity.create({ data: { occurredAt: daysAgo(ago), applicationId: code ? appId[code] : null, kind, summary, actor } });
+
+  await addSampleContacts(db);
 
   // Written last: marks the sample load as finished (see databaseState).
   await db.dataSource.update({ where: { kind: "manual" }, data: { settings: { sample: "complete" } } });

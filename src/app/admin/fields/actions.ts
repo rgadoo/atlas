@@ -7,8 +7,9 @@ import type { FormState } from "@/components/form-kit";
 import { isAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { formObject, uuid } from "@/lib/forms/common";
+import { factKey } from "@/lib/facts/fields";
 import { archiveField, combineAnswers, saveFacts, saveField } from "@/lib/forms/facts";
-import { failed, LOCKED } from "../form-state";
+import { done, failed, LOCKED, stays } from "../form-state";
 
 export async function saveFieldAction(s: FormState, fd: FormData): Promise<FormState> {
   if (!(await isAdmin())) return failed(s, LOCKED);
@@ -16,7 +17,9 @@ export async function saveFieldAction(s: FormState, fd: FormData): Promise<FormS
   const r = await saveField(prisma, id, formObject(fd));
   if (r.error !== undefined) return failed(s, r.error);
   revalidatePath("/", "layout");
-  redirect(withNotice(backFrom(fd, "/admin/fields"), id ? "1" : "added"));
+  // A new one is opened for filling in, unless it was added from somewhere that takes you back.
+  const made = id ? null : await prisma.customField.findUnique({ where: { id: r.id }, select: { key: true } });
+  redirect(withNotice(backFrom(fd, made ? `/data/type?field=${encodeURIComponent(factKey(made.key))}` : "/admin/fields"), id ? "1" : "added"));
 }
 
 export async function archiveFieldAction(s: FormState, fd: FormData): Promise<FormState> {
@@ -41,5 +44,6 @@ export async function saveFactsAction(s: FormState, fd: FormData): Promise<FormS
   const r = await saveFacts(prisma, fd.get("appId"), formObject(fd));
   if (r.error !== undefined) return failed(s, r.error);
   if (r.changed) revalidatePath("/", "layout");
+  if (stays(fd)) return done(s);
   redirect(withNotice(backFrom(fd, "/applications"), r.changed ? "1" : "same"));
 }

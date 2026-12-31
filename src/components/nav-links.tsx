@@ -1,5 +1,6 @@
 "use client";
 
+import { plural } from "@/lib/format";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -31,13 +32,13 @@ export function NavLinks({ counts, labels }: { counts: NavCounts; labels: NavLab
 export function NavItems({ counts, labels, path }: { counts: NavCounts; labels: NavLabels; path: string }) {
   const look = [
     { href: "/", label: "Pulse", icon: "pulse" },
-    { href: "/find", label: "Find and report", icon: "find" },
     { href: "/explore", label: "Explore", icon: "explore" },
     { href: "/applications", label: labels.applications, icon: "apps", badge: counts.apps },
+    { href: "/people", label: labels.people, icon: "people", badge: counts.openPositions ? plural(counts.openPositions, "open job") : null, warn: true, also: ["/call"] },
     { href: "/technology", label: labels.technology, icon: "tech" },
     { href: "/integrations", label: labels.integrations, icon: "integrations" },
-    { href: "/people", label: labels.people, icon: "people", badge: counts.openPositions ? `${counts.openPositions} open` : null, warn: true },
     { href: "/documents", label: "Documents", icon: "documents" },
+    { href: "/find", label: "Find and report", icon: "find" },
   ];
   const keep = [
     { href: "/data", label: "Add data", icon: "import", also: ["/import"] },

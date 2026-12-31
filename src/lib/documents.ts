@@ -54,6 +54,9 @@ export function matchDocument<T extends { code: string; name: string }>(path: st
   const bracket = body.slice(0, 500).match(/^\s{0,3}#.*\(([A-Za-z0-9_.-]{2,16})\)/m)?.[1];
   const byCode = bracket ? one((a) => a.code.toLowerCase() === bracket.toLowerCase()) : null;
   if (byCode) return { app: byCode, how: "title" };
+  // "notes-order-center.md": the app's name is part of the file's.
+  const inFile = apps.filter((a) => words(a.name).length > 2 && ` ${words(base(path))} `.includes(` ${words(a.name)} `)).sort((a, b) => b.name.length - a.name.length);
+  if (inFile[0] && (inFile.length === 1 || inFile[0].name.length > inFile[1]!.name.length)) return { app: inFile[0], how: "file name" };
   for (const folder of path.split(/[\\/]/).slice(0, -1).reverse()) {
     const hit = exact(folder);
     if (hit) return { app: hit, how: "folder" };

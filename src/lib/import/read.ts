@@ -52,7 +52,8 @@ export function readPasted(text: string): SheetRows[] {
 }
 
 export async function readUpload(file: File): Promise<SheetRows[]> {
-  if (!file || file.size === 0) throw new ImportFileError("Choose a spreadsheet to upload.");
+  if (!file) throw new ImportFileError("Choose a spreadsheet to upload.");
+  if (file.size === 0) throw new ImportFileError("That file is empty.");
   if (file.size > MAX_BYTES) throw new ImportFileError("That file is bigger than 5 MB. Save only the inventory sheet, or as .csv, and try again.");
   const lower = file.name.toLowerCase();
 

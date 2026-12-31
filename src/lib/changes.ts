@@ -7,6 +7,8 @@
  */
 import { Prisma } from "@/generated/prisma/client";
 import type { Db } from "@/lib/db";
+import { capture, undoOf } from "@/lib/import/undo";
+import { READINESS } from "@/lib/metrics";
 import { primaryLink, ROLE_LABEL } from "@/lib/format";
 import { roleLabel, type Vocab } from "@/lib/vocab";
 
@@ -17,7 +19,7 @@ export type FieldValue = string | number | boolean | string[] | null;
 export type AppFields = Record<string, FieldValue>;
 export type FieldChange = { applicationId: string; field: string; oldValue: FieldValue; newValue: FieldValue };
 
-const ROLES = ["business_owner", "dev_manager", "principal_architect", "developer", "dba", "analyst", "other"] as const;
+const ROLES = ["business_owner", "dev_manager", "support", "custodian", "principal_architect", "developer", "dba", "analyst", "other"] as const;
 const LINKS = [
   { kind: "repository", label: "Repository" },
   { kind: "pipeline", label: "Build pipeline" },
@@ -37,6 +39,8 @@ export const FIELD_LABEL: Record<string, string> = {
   stack: "Stack",
   target: "Moving to",
   data_tags: "Data it holds",
+  catalog_id: "Catalog ID",
+  parent: "Part of",
   ...Object.fromEntries(ROLES.map((r) => [`role.${r}`, ROLE_LABEL[r] ?? r])),
   ...Object.fromEntries(LINKS.map((l) => [`link.${l.kind}`, l.label])),
 };
@@ -52,6 +56,7 @@ export async function readAppFields(db: Db | Tx, appIds: string[]): Promise<Map<
     where: { id: { in: [...new Set(appIds)] } },
     include: {
       businessArea: { select: { name: true } },
+      parent: { select: { name: true } },
       assignments: { include: { person: { select: { fullName: true } }, position: { select: { title: true, status: true } } } },
       stack: { include: { technology: { select: { name: true } } } },
       sourceLinks: { where: { status: "linked" } },
@@ -71,6 +76,8 @@ export async function readAppFields(db: Db | Tx, appIds: string[]): Promise<Map<
       archived: a.archivedAt !== null,
       stack: list(names("current")),
       target: list(names("target")),
+      catalog_id: text(a.catalogId),
+      parent: a.parent?.name ?? null,
       data_tags: list([...a.dataTags].sort((x, y) => x.localeCompare(y))),
     };
     for (const role of ROLES) {
@@ -134,7 +141,7 @@ export async function screenChange<T>(
   db: Db,
   appIds: string[],
   write: (tx: Tx) => Promise<T>,
-  { actor = "Screen edit", feedId = null, note }: { actor?: string; feedId?: string | null; note?: (changes: FieldChange[], result: T) => Note | Note[] | null } = {},
+  { actor = "Screen edit", feedId = null, note, views }: { actor?: string; feedId?: string | null; note?: (changes: FieldChange[], result: T) => Note | Note[] | null; /** Saved questions the write reworded, for undoing it. */ views?: (result: T) => { id: string; was: string; now: string }[] } = {},
 ): Promise<{ result: T; changes: FieldChange[] }> {
   return db.$transaction(
     async (tx) => {
@@ -142,10 +149,11 @@ export async function screenChange<T>(
       // Always in the same order, so two saves of several apps can't block each other.
       if (ids.length) await tx.$queryRaw`SELECT "id" FROM "application" WHERE "id" = ANY(${ids}::uuid[]) ORDER BY "id" FOR UPDATE`;
       const before = await readAppFields(tx, ids);
+      const was = await capture(tx, ids);
       const result = await write(tx);
       const changes = diffFields(before, await readAppFields(tx, ids));
       if (changes.length) {
-        const set = await tx.changeSet.create({ data: { source: "screen", actor, status: "applied", appliedAt: new Date(), feedId } });
+        const set = await tx.changeSet.create({ data: { source: "screen", actor, status: "applied", appliedAt: new Date(), feedId, undo: undoOf(was, await capture(tx, ids), views?.(result)) ?? Prisma.DbNull } });
         await saveChanges(tx, set.id, changes);
       }
       const said = [note?.(changes, result) ?? []].flat();
@@ -157,18 +165,23 @@ export async function screenChange<T>(
   );
 }
 
+/** What belongs to an app without being one of its fields (src/lib/import/things.ts). */
+const THING_LABEL: Record<string, string> = { integration: "Integration", document: "Document", review: "Review", note: "Note" };
+
 /** A field's name in the site's words (Settings → Wording). */
 export function fieldLabel(field: string, v: Vocab, added: ReadonlyMap<string, string> = new Map()): string {
   if (field.startsWith("x.")) return added.get(field.slice(2)) ?? field.slice(2).replace(/_/g, " ");
   if (field === "business_area") return v.businessArea;
   if (field.startsWith("role.")) return roleLabel(v, field.slice(5));
-  return FIELD_LABEL[field] ?? field;
+  if (field.startsWith("check.")) return READINESS.find((r) => r.key === field.slice(6))?.label ?? "Readiness";
+  return THING_LABEL[field] ?? FIELD_LABEL[field] ?? field;
 }
 
 /** How a stored value reads in history. */
 export function showValue(field: string, value: unknown): string | null {
   if (value === null || value === undefined) return null;
-  if (Array.isArray(value)) return value.join(", ");
+  // Stored as "(primary)"; a developer who is one is the lead.
+  if (Array.isArray(value)) return value.join(", ").replaceAll(" (primary)", value.length < 2 ? "" : field === "role.developer" ? " (lead)" : " (main)");
   if (field === "archived") return value ? "Yes" : "No";
   if (field === "lifecycle" || field === "sourcing") {
     const s = String(value).replace(/_/g, " ");

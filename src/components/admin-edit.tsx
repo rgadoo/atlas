@@ -5,7 +5,7 @@ import { isAdmin } from "@/lib/admin";
 export async function AdminEditLink({ href, label = "Edit" }: { href: string; label?: string }) {
   if (!(await isAdmin())) return null;
   return (
-    <Link href={href} className="btn whitespace-nowrap">
+    <Link href={href} className={`btn whitespace-nowrap ${label.startsWith("+") ? "btn-pri" : ""}`}>
       {label}
     </Link>
   );

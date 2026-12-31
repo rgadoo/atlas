@@ -1,5 +1,6 @@
 "use client";
 
+import { PrintButton } from "@/components/print-button";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -48,7 +49,18 @@ export function Builder({ query, fields, choices, view, admin }: { query: string
     go({ filters: list });
     setPanel(null);
   };
-  const toggle = (p: NonNullable<Panel>) => setPanel((now) => (now?.kind === p.kind ? null : p));
+  // The keyboard follows the panel: into it when it opens or changes, back to its button when it closes.
+  const box = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const at = panel && `${panel.kind} ${"field" in panel ? panel.field : ""}`;
+  useEffect(() => {
+    if (at) (box.current?.querySelector<HTMLElement>("input:not([type=hidden]),select,textarea,button") ?? box.current)?.focus();
+    else if (document.activeElement === document.body) opener.current?.focus();
+  }, [at]);
+  const toggle = (p: NonNullable<Panel>) => {
+    opener.current = document.activeElement as HTMLElement | null;
+    setPanel((now) => (now?.kind === p.kind ? null : p));
+  };
   const btn = (on: boolean) => `btn ${on ? "!border-ink" : ""}`;
 
   return (
@@ -113,7 +125,16 @@ export function Builder({ query, fields, choices, view, admin }: { query: string
       )}
 
       {panel && (
-        <section className="panel mt-3 p-5" aria-label={panel.kind === "columns" ? "Columns" : panel.kind === "save" ? "Save this question" : "Filter"}>
+        <section
+          ref={box}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            setPanel(null);
+            opener.current?.focus();
+          }}
+          className="panel mt-3 p-5 outline-none"
+          aria-label={panel.kind === "columns" ? "Columns" : panel.kind === "save" ? "Save this question" : "Filter"}>
           {panel.kind === "pick" && <PickField fields={fields} onPick={(field) => setPanel({ kind: "filter", field, at: null })} />}
           {panel.kind === "filter" && (
             <EditFilter
@@ -169,11 +190,9 @@ export function TakeAway({ query }: { query: string }) {
   return (
     <div className="ml-auto flex gap-2 print:hidden">
       <a className="btn" href={`/find/export${query ? `?${query}` : ""}`}>
-        Download for Excel
+        Download
       </a>
-      <button type="button" className="btn" onClick={() => window.print()}>
-        Print or PDF
-      </button>
+      <PrintButton />
     </div>
   );
 }

@@ -4,13 +4,14 @@ import { useState } from "react";
 import { ActionForm } from "@/components/form-kit";
 import { OpenedWith } from "@/components/fresh";
 import { INPUT } from "@/components/fields";
+import { isContactRole } from "@/lib/contacts";
 import { saveRolesAction } from "./actions";
 
 type Entry = { role: string; personId: string | null; positionId: string | null; newPosition?: string | null; newPerson?: string | null; isPrimary: boolean };
 type Person = { id: string; name: string; hint: string };
 type Position = { id: string; title: string };
 
-/** One group per role: who is in it, who is the main contact, and a picker to add someone or an open position. */
+/** One group per role: who is in it, who is the main person, and a picker to add someone or an open position. */
 export function RolesEditor({
   appId,
   roles,
@@ -19,6 +20,7 @@ export function RolesEditor({
   initial,
   was,
   back,
+  only,
 }: {
   appId: string;
   roles: { key: string; label: string }[];
@@ -27,6 +29,8 @@ export function RolesEditor({
   initial: Entry[];
   was: string;
   back: string;
+  /** The one role this form is about; the others are neither shown nor touched. */
+  only?: string;
 }) {
   const [entries, setEntries] = useState<Entry[]>(initial);
   // Names being typed, by role. Pressing Save without Add keeps them too.
@@ -42,13 +46,17 @@ export function RolesEditor({
       <input type="hidden" name="appId" value={appId} />
       <OpenedWith value={was} />
       <input type="hidden" name="entries" value={sent} />
+      {only && <input type="hidden" name="only" value={only} />}
       <div className="flex flex-col divide-y divide-line">
         {roles.map((r) => {
           const mine = entries.filter((e) => e.role === r.key);
+          const paired = isContactRole(r.key);
+          const chosen = mine.some((e) => e.isPrimary);
           return (
-            <div key={r.key} className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[180px_1fr] py-3 first:pt-0">
-              <div className="pt-1.5 text-[13.5px] font-medium text-ink-2">{r.label}</div>
+            <div key={r.key} className={only ? "" : "grid grid-cols-1 gap-x-4 gap-y-2 py-3 first:pt-0 sm:grid-cols-[180px_1fr]"}>
+              {!only && <div className="pt-1.5 text-[13.5px] font-medium text-ink-2">{r.label}</div>}
               <div className="flex flex-col gap-2">
+                {paired && mine.length > 1 && <p className="text-[13px] text-mute">Pick the main person. Everyone else is a backup.</p>}
                 {mine.map((e) => {
                   const open = !e.personId && !e.newPerson;
                   return (
@@ -62,9 +70,14 @@ export function RolesEditor({
                           onChange={() => update(entries.map((x) => (x.role === r.key ? { ...x, isPrimary: x === e } : x)))}
                           className="accent-[var(--color-accent)]"
                         />
-                        Main contact
+                        {!paired ? "Lead" : e.isPrimary ? "Main person" : chosen ? "Backup" : "Main person"}
                       </label>
-                      <button type="button" aria-label={`Remove ${name(e)} from ${r.label}`} onClick={() => update(entries.filter((x) => x !== e))} className="rounded px-1.5 text-faint hover:bg-raise hover:text-critical">
+                      <button type="button" aria-label={`Remove ${name(e)} from ${r.label}`} onClick={() => {
+                        // With the main person gone, the first backup takes over.
+                        const rest = entries.filter((x) => x !== e);
+                        const next = paired && e.isPrimary ? (rest.find((x) => x.role === r.key && (x.personId || x.newPerson)) ?? rest.find((x) => x.role === r.key)) : undefined;
+                        update(rest.map((x) => (x === next ? { ...x, isPrimary: true } : x)));
+                      }} className="flex size-8 flex-none cursor-pointer items-center justify-center rounded-[7px] text-[16px] text-mute hover:bg-raise hover:text-critical">
                         ×
                       </button>
                     </div>

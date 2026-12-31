@@ -61,6 +61,8 @@ export function FilterBar({
     start(() => router.replace(q.size ? `${path}?${q}` : path, { scroll: false }));
   };
   const keys = [...filters.map((f) => f.key), ...(search ? [search.key] : [])];
+  const [unfolded, setUnfolded] = useState(false);
+  const chosen = filters.filter((f) => f.value).length;
   const active = filters.some((f) => f.value) || !!search?.value;
 
   return (
@@ -81,16 +83,19 @@ export function FilterBar({
               go({ [search.key]: next || null });
             }, 300);
           }}
-          className="w-[220px] rounded-[9px] border border-line-2 bg-well px-3 py-1.5 text-[13.5px] text-ink outline-none placeholder:text-faint focus:border-faint"
+          className="w-full rounded-[9px] sm:w-[270px] border border-line-2 bg-well px-3 py-1.5 text-[13.5px] text-ink outline-none placeholder:text-faint focus:border-faint"
         />
       )}
+      <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)} className="btn w-full py-2 text-[13.5px] sm:hidden">
+        {unfolded ? "Hide filters" : `Filters${chosen ? ` (${chosen} on)` : ""}`}
+      </button>
       {filters.map((f) => (
         <select
           key={f.key}
           value={f.value}
           aria-label={f.label}
           onChange={(e) => go({ [f.key]: e.target.value || null })}
-          className={`field max-w-[240px] py-1.5 text-[13.5px] ${f.value ? "border-accent-line bg-accent-bg text-accent-ink" : ""}`}
+          className={`field ${unfolded ? "" : "max-sm:hidden"} w-full sm:w-auto sm:max-w-[240px] py-1.5 text-[13.5px] ${f.value ? "border-accent-line bg-accent-bg text-accent-ink" : ""}`}
         >
           <option value="">{`Any ${f.label.toLowerCase()}`}</option>
           {/* A value from an old link that matches nothing now: shown, so it can be seen and cleared. */}

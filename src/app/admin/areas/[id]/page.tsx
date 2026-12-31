@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
@@ -14,6 +15,8 @@ import { Panel } from "@/components/ui";
 import { AdminHeader } from "../../admin-ui";
 import { deleteAreaAction, saveAreaAction } from "../actions";
 
+export const generateMetadata = pageTitle((v) => v.businessArea);
+
 /** Settings → Business areas → one area (or "new"). */
 export default async function AdminAreaPage({ params, searchParams }: PageProps<"/admin/areas/[id]">) {
   await connection();
@@ -27,7 +30,7 @@ export default async function AdminAreaPage({ params, searchParams }: PageProps<
 
   const back = safePath(firstParam((await searchParams).back)) ?? "/admin/areas";
   return (
-    <div className="max-w-[880px]">
+    <div className="max-w-[980px]">
       <AdminHeader title={area ? area.name : `Add ${lower(v.businessArea)}`} back={{ href: "/admin/areas", label: v.businessAreas }} />
       <div className="flex flex-col gap-5">
         <Panel title="Details">
@@ -40,7 +43,7 @@ export default async function AdminAreaPage({ params, searchParams }: PageProps<
               <Field label="Code" hint="short, used in links and imports">
                 <input name="code" required maxLength={12} defaultValue={area?.code} placeholder="FIN" autoComplete="off" className={`${INPUT} font-mono uppercase placeholder:normal-case`} />
               </Field>
-              <Field label="Colour" hint="the dot beside its name">
+              <Field label="Color" hint="the dot beside its name">
                 <input name="color" type="color" defaultValue={area?.color ?? "#8b93a1"} className="h-[38px] w-24 cursor-pointer rounded-[9px] border border-line-2 bg-well p-1" />
               </Field>
               <Field label="Order" hint="lower comes first; blank puts a new one last">

@@ -1,4 +1,5 @@
 /** One fact for many apps at once: the grid under Add data → Type it in. */
+import { tierText } from "@/lib/contacts";
 import type { Db } from "@/lib/db";
 import { sameText } from "@/lib/same-text";
 import { screenChange } from "@/lib/changes";
@@ -14,7 +15,7 @@ type Choice = { value: string; label: string };
 export const TYPED: { key: string; type: FieldType; choices?: Choice[]; required?: boolean }[] = [
   { key: "description", type: "long_text" },
   { key: "area", type: "choice", required: true },
-  { key: "tier", type: "choice", choices: TIERS.map((t) => ({ value: String(t), label: `Tier ${t}` })) },
+  { key: "tier", type: "choice", choices: TIERS.map((t) => ({ value: String(t), label: tierText(t) })) },
   { key: "lifecycle", type: "choice", required: true, choices: LIFECYCLES.map((l) => ({ value: l, label: LIFECYCLE_LABEL[l] })) },
   { key: "sourcing", type: "choice", required: true, choices: SOURCINGS.map((s) => ({ value: s, label: SOURCING_LABEL[s] })) },
 ];
@@ -69,7 +70,7 @@ export function saveAnswers(db: Db, key: string, answers: Answer[], from: unknow
     };
     const writes = answers.map((a) => ({ id: a.id, value: read(a), was: a.was?.replace(/\r\n/g, "\n") }));
     const asOf = calendarDay(now);
-    const label = field?.label ?? { description: "Description", area: "Business area", tier: "Tier", lifecycle: "Lifecycle", sourcing: "Built by" }[key];
+    const label = field?.label ?? { description: "Description", area: "Business area", tier: "Importance", lifecycle: "Lifecycle", sourcing: "Built by" }[key];
     const { changes } = await screenChange(
       db,
       ids,

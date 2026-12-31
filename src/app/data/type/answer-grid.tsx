@@ -20,6 +20,8 @@ export function AnswerGrid({ field, apps, saved, feeds, from, back, appLabel, em
   const hidden = changed.filter((c) => !apps.some((a) => a.id === c.id)).length;
   const set = (more: Record<string, string>) => setTyped((t) => ({ ...t, ...Object.fromEntries(Object.entries(more).map(([id, value]) => [id, { value, was: saved[id] ?? "" }])) }));
   const unsaved = changed.length > 0;
+  const [same, setSame] = useState("");
+  const empties = apps.filter((a) => !(now(a.id) ?? saved[a.id]));
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -36,6 +38,20 @@ export function AnswerGrid({ field, apps, saved, feeds, from, back, appLabel, em
         <input name="from" list="feeds" defaultValue={from} maxLength={80} autoComplete="off" placeholder="Optional: a source, a meeting, a person" className={`${INPUT} max-w-[320px] py-1.5`} />
         <datalist id="feeds">{feeds.map((f) => <option key={f} value={f} />)}</datalist>
       </label>
+      {field.type !== "long_text" && empties.length > 1 && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[14px]">
+          <span className="text-ink-2">Same answer for many?</span>
+          {field.choices ? (
+            <select aria-label="Answer for every empty one" value={same} onChange={(e) => setSame(e.target.value)} className={`${INPUT} max-w-[240px] py-1.5`}>
+              <option value="">Pick an answer</option>
+              {field.choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          ) : (
+            <input aria-label="Answer for every empty one" type={field.type === "date" ? "date" : "text"} maxLength={300} value={same} onChange={(e) => setSame(e.target.value)} autoComplete="off" className={`${INPUT} max-w-[240px] py-1.5`} />
+          )}
+          <button type="button" className="btn" disabled={!same.trim()} onClick={() => set(Object.fromEntries(empties.map((a) => [a.id, same])))}>Fill the {empties.length} empty ones</button>
+        </div>
+      )}
       <div className="panel overflow-hidden">
         {apps.length === 0 && <p className="p-5 text-[14px] text-mute">{empty}</p>}
         {apps.map((a, i) => {

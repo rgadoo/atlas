@@ -1,7 +1,15 @@
 import { notFound } from "next/navigation";
+import { isAdmin } from "@/lib/admin";
 import { getAppDetail, getToday } from "@/lib/data";
+import { CHECK_LABEL, CHECK_STATES } from "@/lib/forms/review";
+import { InPlace } from "@/components/in-place";
+import { CheckForm } from "../../_forms/review-forms";
 import { M, READINESS, readinessMetric } from "@/lib/metrics";
 import { ago, dayMonth, daysBetween, plural } from "@/lib/format";
+import { calendarDay } from "@/lib/scoring";
+import { appTitle } from "@/lib/title";
+import { History } from "../../_parts/history";
+import { ScoreExplained } from "../../_parts/score";
 import { Empty, Sparkline } from "@/components/ui";
 
 type Tone = "ok" | "warn" | "risk" | "none";
@@ -64,9 +72,11 @@ function Section({ title, source, right, children, dashed }: { title: string; so
 
 const fmtDuration = (s: number) => `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, "0")}s`;
 
-export default async function PulsePage({ params }: PageProps<"/applications/[code]/pulse">) {
+export const generateMetadata = appTitle("Health and history");
+
+export default async function HealthPage({ params }: PageProps<"/applications/[code]/pulse">) {
   const { code } = await params;
-  const [detail, today] = await Promise.all([getAppDetail(code), getToday()]);
+  const [detail, today, admin] = await Promise.all([getAppDetail(code), getToday(), isAdmin()]);
   if (!detail) notFound();
   const { app, signals, links } = detail;
   const s = (m: string) => signals.get(m);
@@ -98,36 +108,41 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
   const repo = links.find((l) => l.linkKind === "repository" && l.status === "linked");
   const pipeline = links.find((l) => l.linkKind === "pipeline" && l.status === "linked");
 
+  // Without a tool or a score there is only history to show.
+  if (!live && !signals.size && app.rating.score === null && !admin) return <History detail={detail} />;
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-baseline gap-3">
-        <h2 className="text-[17px] font-semibold">Every signal about this app, from every tool</h2>
-        <span className="ml-auto text-[13px] text-mute">{plural(live, "source")} linked{build ? ` · synced ${ago(build.capturedAt, today)}` : ""}</span>
+      <ScoreExplained app={app} />
+      <History detail={detail} />
+      <div className="mt-8 mb-4 flex flex-wrap items-baseline gap-3">
+        <h2 className="text-[20px] font-semibold tracking-tight">What the tools say</h2>
+        <span className="text-[14px] text-mute">For technical staff</span>
+        <span className={`ml-auto text-[14px] ${build && daysBetween(build.capturedAt, today) > 7 ? "text-watch" : "text-mute"}`}>{build ? `As of ${dayMonth(calendarDay(build.capturedAt))}, ${ago(build.capturedAt, today)}` : `${plural(live, "tool")} linked`}</span>
       </div>
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Build" value={build ? (build.valueText === "success" ? "Passing" : build.valueText === "unstable" ? "Unstable" : "Failing") : undefined} tone={(build?.status as Tone) ?? "none"} sub={buildDetail ? (buildDetail.number !== null ? `Jenkins #${buildDetail.number}` : "Jenkins") : "No pipeline linked"} />
-        <Tile label="Tests" value={passPct !== null ? `${passPct}% pass` : undefined} sub={total ? `${total.toLocaleString()} tests · JUnit` : "No test results"} />
-        <Tile label="Coverage" value={coverage !== null ? `${coverage}%` : undefined} tone={coverage !== null && coverage < 70 ? "warn" : "none"} sub="Jenkins coverage report" />
-        <Tile label="Veracode policy" value={policyLabel ?? undefined} tone={(policy?.status as Tone) ?? "none"} sub={findings ? `${findings.high ?? 0} high findings` : "No security profile"} />
-        <Tile label="Dependencies" value={deps?.valueNum != null ? plural(deps.valueNum, "alert") : undefined} tone={(deps?.status as Tone) ?? "none"} sub={depsDetail ? `Dependabot · ${depsDetail.critical ?? 0} critical` : "No repository"} />
-        <Tile label="Last prod deploy" value={deployedLabel} sub={deploy?.valueText ? `${deploy.valueText} · Jenkins` : "No deploys recorded"} />
-        <Tile label="Open incidents" connect="ServiceNow" />
-        <Tile label="Uptime · 30d" connect="Monitoring" />
+        <Tile label="Latest build" value={build ? (build.valueText === "success" ? "Passing" : build.valueText === "unstable" ? "Unstable" : "Failing") : undefined} tone={(build?.status as Tone) ?? "none"} sub={buildDetail ? (buildDetail.number !== null ? `Jenkins #${buildDetail.number}` : "Jenkins") : "No pipeline linked"} />
+        <Tile label="Tests" value={passPct !== null ? `${passPct}% pass` : undefined} sub={total ? `${failed ?? 0} of ${total.toLocaleString()} failed` : "No test results"} />
+        <Tile label="Code tested" value={coverage !== null ? `${coverage}%` : undefined} tone={coverage !== null && coverage < 70 ? "warn" : "none"} sub={coverage !== null ? "of the code is covered by tests" : "Not reported"} />
+        <Tile label="Security scan" value={policyLabel ?? undefined} tone={(policy?.status as Tone) ?? "none"} sub={findings ? `${(findings.veryHigh ?? 0) + (findings.high ?? 0)} serious findings` : "No security profile"} />
+        <Tile label="Library alerts" value={deps?.valueNum != null ? plural(deps.valueNum, "alert") : undefined} tone={(deps?.status as Tone) ?? "none"} sub={depsDetail ? `${depsDetail.critical ?? 0} critical` : "Not reported"} />
+        <Tile label="Last release to users" value={deployedLabel} sub={deploy?.valueText ? `Version ${deploy.valueText.replace(/^v(?=\d)/i, "")}` : "No deploys recorded"} />
       </div>
 
+      <details open={admin} className="group">
+        <summary className="link mb-4 w-fit cursor-pointer list-none text-[14.5px] [&::-webkit-details-marker]:hidden"><span className="group-open:hidden">Show builds, security, tests and the readiness checklist</span><span className="hidden group-open:inline">Hide the details</span></summary>
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-5">
         <div className="flex min-w-0 flex-col gap-5">
-          <Section title="CI/CD pipeline" source="Jenkins" right={buildDetail ? [pipeline?.externalRef ?? "main", buildDetail.number !== null ? `build #${buildDetail.number}` : null, ago(build!.capturedAt, today)].filter(Boolean).join(" · ") : undefined}>
+          <Section title="Build steps" source="Jenkins" right={buildDetail ? [pipeline?.externalRef ?? "main", buildDetail.number !== null ? `build #${buildDetail.number}` : null, ago(build!.capturedAt, today)].filter(Boolean).join(" · ") : undefined}>
             {buildDetail ? (
               <>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2 lg:grid-cols-3">
                   {buildDetail.stages.map((st, i) => {
                     const c = st.result === "passed" ? "border-t-active" : st.result === "failed" ? "border-t-critical" : "border-t-na";
                     return (
                       <div key={`${i} ${st.name}`} className={`rounded-[10px] border-t-2 bg-well p-3 ${c}`}>
                         <div className="flex items-center gap-2 text-[14px] font-medium">
-                          <span className={`flex size-4 items-center justify-center rounded-full text-[10px] text-on-fill ${st.result === "passed" ? "bg-active" : st.result === "failed" ? "bg-critical" : "bg-na"}`}>
+                          <span className={`flex size-4 flex-none items-center justify-center rounded-full text-[10px] ${st.result === "passed" ? "bg-active text-on-fill" : st.result === "failed" ? "bg-critical text-on-fill" : "border border-faint text-ink-2"}`}>
                             {st.result === "passed" ? "✓" : st.result === "failed" ? "!" : "…"}
                           </span>
                           {st.name}
@@ -154,7 +169,7 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
             )}
           </Section>
 
-          <Section title="Security" source="Veracode + GitHub" right={policy ? `Last scan ${dayMonth(policy.capturedAt)}` : undefined}>
+          <Section title="Security" source="Veracode + GitHub" right={policy ? `Last scan ${dayMonth(calendarDay(policy.capturedAt))}` : undefined}>
             {findings || deps ? (
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <div>
@@ -174,8 +189,8 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
                   {!findings && <Empty>No Veracode profile linked.</Empty>}
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 self-start">
-                  <div className="rounded-[10px] bg-well p-3"><div className="lbl">Dependabot</div><div className="mt-1 text-[14px]">{deps ? <>{deps.valueNum} · <span className="text-critical">{depsDetail?.critical ?? 0} critical</span></> : "—"}</div></div>
-                  <div className="rounded-[10px] bg-well p-3"><div className="lbl">Secret scanning</div><div className={`mt-1 text-[14px] ${n(M.secretsExposed) ? "text-critical" : "text-active"}`}>{n(M.secretsExposed) ?? "—"} exposed</div></div>
+                  <div className="rounded-[10px] bg-well p-3"><div className="lbl">Library alerts</div><div className="mt-1 text-[14px]">{deps ? <>{deps.valueNum} · <span className={depsDetail?.critical ? "text-critical" : ""}>{depsDetail?.critical ?? 0} critical</span></> : "—"}</div></div>
+                  <div className="rounded-[10px] bg-well p-3"><div className="lbl">Passwords in code</div><div className={`mt-1 text-[14px] ${n(M.secretsExposed) ? "text-critical" : n(M.secretsExposed) === 0 ? "text-active" : "text-faint"}`}>{n(M.secretsExposed) === null || n(M.secretsExposed) === undefined ? "Not reported" : `${n(M.secretsExposed)} exposed`}</div></div>
                 </div>
               </div>
             ) : (
@@ -183,10 +198,10 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
             )}
           </Section>
 
-          <Section title="Deployments & delivery" source="Jenkins + GitHub" right="DORA metrics">
+          <Section title="Releases" source="Jenkins + GitHub">
             {deploy ? (
               <div className="rounded-[10px] border border-accent-line bg-accent-bg p-3 text-[14px]">
-                <div className="lbl text-accent-ink">Prod</div>
+                <div className="lbl text-accent-ink">Live version</div>
                 <div className="font-mono text-[16px]">{deploy.valueText}</div>
                 <div className="text-[12.5px] text-mute">{deployedLabel ?? ""}</div>
               </div>
@@ -203,10 +218,10 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
               <Empty>Repository linked. Activity appears after the first GitHub sync.</Empty>
             ) : repo ? (
               <>
-                <Sparkline values={app.activity.weekly} width={340} height={40} color="var(--color-accent)" />
+                <Sparkline values={app.activity.weekly} width={340} height={40} color="var(--color-accent-ink)" />
                 <div className="mt-3 grid grid-cols-3">
                   <div><div className="lbl">Commits · 90d</div><div className="text-[20px] font-semibold">{app.activity.commits90d}</div></div>
-                  <div><div className="lbl">PRs open</div><div className="text-[20px] font-semibold">{n(M.prsOpen)}</div></div>
+                  <div><div className="lbl">Awaiting review</div><div className="text-[20px] font-semibold">{n(M.prsOpen)}</div></div>
                   <div><div className="lbl">Contributors</div><div className="text-[20px] font-semibold">{n(M.contributors90d)}</div></div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -224,36 +239,37 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
               <div className="grid grid-cols-2 gap-y-3 text-[14px]">
                 <div><div className="lbl">Passed</div><div className="text-[20px] font-semibold">{passed?.toLocaleString()}</div></div>
                 <div><div className="lbl">Failed</div><div className={`text-[20px] font-semibold ${failed ? "text-critical" : ""}`}>{failed}</div></div>
-                <div><div className="lbl">Flaky</div><div className={`text-[20px] font-semibold ${flaky ? "text-watch" : ""}`}>{flaky}</div></div>
+                <div><div className="lbl">Pass sometimes</div><div className={`text-[20px] font-semibold ${flaky ? "text-watch" : ""}`}>{flaky}</div></div>
                 <div><div className="lbl">Skipped</div><div className="text-[20px] font-semibold">{skipped}</div></div>
               </div>
             ) : (
               <Empty>No test results yet.</Empty>
             )}
-            <div className="mt-4 flex items-center justify-between rounded-[10px] border border-dashed border-line-2 px-3 py-2.5 text-[13.5px] text-mute">
-              Code quality gate · SonarQube <span className="text-faint">not connected</span>
-            </div>
-          </Section>
-
-          <Section title="Operations" source="ServiceNow · monitoring" dashed>
-            <p className="text-[13.5px] text-mute">Open incidents, changes, uptime and error rate appear here once ServiceNow or a monitoring tool is connected.</p>
-
           </Section>
 
           <Section title="Readiness" source="Manual" right={`${done} of ${READINESS.length} done`}>
-            {readiness.every((r) => !r.sig) ? (
+            {!admin && readiness.every((r) => !r.sig) ? (
               <Empty>Not reviewed yet. The checklist is filled in during an assessment.</Empty>
             ) : (
               <ul className="flex flex-col gap-2 text-[14px]">
                 {readiness.map((r) => {
                   const st = (r.sig?.status ?? "none") as Tone;
-                  return (
-                    <li key={r.key} className="flex items-center gap-2.5">
+                  const line = (
+                    <span className="flex items-center gap-2.5">
                       <span className={`flex size-[18px] flex-none items-center justify-center rounded-full text-[11px] text-on-fill ${st === "ok" ? "bg-active" : st === "warn" ? "bg-watch" : st === "risk" ? "bg-critical" : "bg-na"}`}>
                         {st === "ok" ? "✓" : st === "warn" ? "!" : st === "risk" ? "×" : "·"}
                       </span>
                       {r.label}
-                      <span className="ml-auto text-[12.5px] text-mute">{r.sig?.valueText ?? "not checked"}</span>
+                      <span className="ml-auto text-right text-[13px] text-mute">{!admin && /^https?:\/\//.test(r.sig?.valueText ?? "") ? <a href={r.sig!.valueText!} target="_blank" rel="noopener noreferrer" className="link">Open ↗</a> : (r.sig?.valueText ?? "not checked")}</span>
+                    </span>
+                  );
+                  return (
+                    <li key={r.key} className="flex">
+                      {admin ? (
+                        <InPlace holds label={r.label} form={<CheckForm appId={app.id} item={r.key} label={r.label} states={CHECK_STATES.map((c) => ({ value: c, label: CHECK_LABEL[c] }))} status={st === "none" && !r.sig ? "ok" : st} note={r.sig && r.sig.valueText?.toLowerCase() !== CHECK_LABEL[st].toLowerCase() ? (r.sig.valueText ?? "") : ""} />}>{line}</InPlace>
+                      ) : (
+                        <div className="flex-1">{line}</div>
+                      )}
                     </li>
                   );
                 })}
@@ -262,6 +278,8 @@ export default async function PulsePage({ params }: PageProps<"/applications/[co
           </Section>
         </div>
       </div>
+        <p className="mt-4 text-[13px] text-mute">Not connected yet: incidents, uptime and code quality tools.</p>
+      </details>
     </div>
   );
 }

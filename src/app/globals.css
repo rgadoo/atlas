@@ -80,15 +80,15 @@
   --color-ink: #14171c;
   --color-ink-2: #2e3440;
   --color-mute: #565e6c;
-  --color-faint: #6b7280;
+  --color-faint: #5f6674;
   --color-accent: #b5e61d;
   --color-accent-2: #a6d414;
 
-  --color-good: #0284c7;
-  --color-watch: #c2660a;
-  --color-critical: #dc2626;
+  --color-good: #0270a8;
+  --color-watch: #a85507;
+  --color-critical: #cd1f1f;
   --color-na: #c3c8d0;
-  --color-active: #16a34a;
+  --color-active: #15803d;
 
   --color-on-fill: #ffffff;
 
@@ -169,6 +169,34 @@ body {
   .kbd {
     @apply rounded-[5px] border border-line-2 px-1.5 py-px font-mono text-[11px] text-mute;
   }
+}
+
+/* Where the keyboard is, on every control and in both themes. Outside the layers, so nothing switches it off. */
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-accent-ink);
+  outline-offset: 1px;
+}
+
+/* A wide table or chart shows a shadow at the edge that still has something behind it. */
+.overflow-x-auto {
+  background-image: linear-gradient(to right, var(--color-panel) 40%, transparent), linear-gradient(to left, var(--color-panel) 40%, transparent), linear-gradient(to right, rgb(0 0 0 / 0.22), transparent), linear-gradient(to left, rgb(0 0 0 / 0.22), transparent);
+  background-position: left, right, left, right;
+  background-repeat: no-repeat;
+  background-size: 28px 100%, 28px 100%, 12px 100%, 12px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+/* The app's tabs sit on the page itself, not on a panel. */
+nav.overflow-x-auto { background-image: none; }
+
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse), (max-width: 640px) {
+  .btn, .field, summary { min-height: 40px; }
+  a.chip, button.chip, main li a, main td a { min-height: 30px; }
+  main li a:not(.flex, .block, .grid), main td a:not(.flex, .block) { display: inline-flex; align-items: center; }
+  .link, th a, nav a { display: inline-flex; align-items: center; min-height: 30px; }
+  .prose-atlas a { display: inline; min-height: 0; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  button[data-edit] { min-height: 36px; min-width: 36px; }
 }
 
 /* Documents and notes written in Markdown. */

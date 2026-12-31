@@ -76,11 +76,15 @@ export function combineAnswers(db: Db, id: unknown, raw: Raw) {
       await tx.fieldValue.updateMany({ where: { fieldId: field.id, value: from }, data: { value: to } });
       const options = field.options.includes(to) ? field.options.filter((o) => o !== from) : field.options.map((o) => (o === from ? to : o));
       await tx.customField.update({ where: { id: field.id }, data: { options } });
+      const reworded: { id: string; was: string; now: string }[] = [];
       for (const view of await tx.savedView.findMany({ where: { query: { contains: factKey(field.key) } } })) {
         const query = replaceValue(view.query, factKey(field.key), from, to);
-        if (query !== view.query) await tx.savedView.update({ where: { id: view.id }, data: { query } });
+        if (query === view.query) continue;
+        await tx.savedView.update({ where: { id: view.id }, data: { query } });
+        reworded.push({ id: view.id, was: view.query, now: query });
       }
-    });
+      return reworded;
+    }, { views: (r) => r });
     return { apps: values.length };
   });
 }

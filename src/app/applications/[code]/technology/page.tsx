@@ -1,31 +1,29 @@
-import { stackStamp } from "@/lib/forms/apps";
-import { Fresh } from "@/components/fresh";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/admin";
+import { isAdmin, requireAdmin } from "@/lib/admin";
 import { getAppDetail, getToday, getVocab } from "@/lib/data";
-import { prisma } from "@/lib/db";
-import { TECH_CATEGORIES, TECH_CATEGORY_LABEL } from "@/lib/forms/catalog";
-import { LAYER, type AppSummary } from "@/lib/portfolio";
-import { lower, type Vocab } from "@/lib/vocab";
-import { StackEditor } from "../../_forms/stack-editor";
+import { LAYER } from "@/lib/portfolio";
+import { shownLinks } from "@/lib/links";
+import { EditStack, EditValue } from "../../_forms/editors";
 import { ago, appHref, daysBetween, firstParam, fullDate, monthYear, plural, primaryLink, repoName } from "@/lib/format";
 import { lastSupportDay, supportStatus, SUPPORT_LABEL } from "@/lib/scoring";
+import { appTitle } from "@/lib/title";
+import { connectionsTab, connectionsWord } from "@/lib/vocab";
+import { Connections } from "../../_parts/connections";
 import { Runway } from "@/components/runway";
 import { Panel, RepoLink } from "@/components/ui";
 
 const LAYERS = ["Web", "Runtime", "Data", "Host"];
 
+export const generateMetadata = appTitle(connectionsTab);
+
 export default async function AppTechnologyPage({ params, searchParams }: PageProps<"/applications/[code]/technology">) {
   const { code } = await params;
-  const [detail, today, v] = await Promise.all([getAppDetail(code), getToday(), getVocab()]);
+  const [detail, today, admin, v] = await Promise.all([getAppDetail(code), getToday(), isAdmin(), getVocab()]);
   if (!detail) notFound();
   const { app, links } = detail;
-  const base = appHref(app.code, "/technology");
-  if (firstParam((await searchParams).edit)) {
-    await requireAdmin(`${base}?edit=1`);
-    return <EditStack app={app} v={v} back={base} />;
-  }
+  // An old link to the separate form: turn editing on if needed, then the stack is changed right here.
+  if (firstParam((await searchParams).edit)) await requireAdmin(appHref(app.code, "/technology"));
 
   const current = app.stack.filter((s) => s.status === "current");
   const target = app.stack.find((s) => s.status === "target");
@@ -33,7 +31,7 @@ export default async function AppTechnologyPage({ params, searchParams }: PagePr
   const dated = current.filter((s) => lastSupportDay(s));
   const runwayRows = [
     ...dated.map((s) => ({ ...s, key: s.id, sub: LAYER[s.category] })),
-    ...(target && lastSupportDay(target) ? [{ ...target, key: `t-${target.id}`, name: `${target.name} (target)`, sub: "Recommended upgrade", target: true }] : []),
+    ...(target && lastSupportDay(target) ? [{ ...target, key: `t-${target.id}`, name: `${target.name} `, sub: "What it is moving to", target: true }] : []),
   ];
   const years = runwayRows.map((r) => lastSupportDay(r)!.getUTCFullYear());
   const fromYear = today.getUTCFullYear() - 2;
@@ -54,20 +52,21 @@ export default async function AppTechnologyPage({ params, searchParams }: PagePr
 
   return (
     <div className="flex flex-col gap-5">
+      <Connections detail={detail} title={connectionsWord(v)} />
+      <h2 className="mt-3 text-[20px] font-semibold tracking-tight">Technology</h2>
       {ended && (
         <div className="flex items-start gap-3 rounded-[14px] border border-risk-line bg-risk-soft px-5 py-4 text-[14.5px]">
           <span className="dot mt-2 bg-critical" />
           <span>
-            <b className="text-critical">{ended.name} reached end of support on {fullDate(lastSupportDay(ended)!)}</b>, {plural(Math.max(0, daysBetween(lastSupportDay(ended)!, today)), "day")} ago. No security patches since.
-            {target && lastSupportDay(target) && <> Suggested next step: upgrade to {target.name} (supported to {monthYear(lastSupportDay(target)!)}).</>}
+            <b className="text-critical">{ended.name} is outdated.</b> Its maker stopped fixing security problems on {fullDate(lastSupportDay(ended)!)}, {plural(Math.max(0, daysBetween(lastSupportDay(ended)!, today)), "day")} ago.
+            {target && lastSupportDay(target) && <> Moving to {target.name} (kept up to {monthYear(lastSupportDay(target)!)}).</>}
           </span>
         </div>
       )}
 
-      <Panel title="Stack" sub={current.length ? "Each part and how long its vendor keeps patching it" : undefined}>
-        {current.length === 0 ? (
-          <p className="text-[13.5px] text-faint">No technology recorded yet.</p>
-        ) : (
+      <Panel title="What it runs on" sub={current.length ? "Each part, and how long its maker keeps fixing security problems" : undefined}>
+        <EditStack appId={app.id} label="What it runs on">
+        {(current.length > 0 || target) && (
           <div className="-mt-1">
             {LAYERS.map((layer) => {
               const items = current.filter((s) => LAYER[s.category] === layer);
@@ -78,61 +77,44 @@ export default async function AppTechnologyPage({ params, searchParams }: PagePr
                   <div key={s.id} className="flex flex-wrap items-center gap-3 border-b border-line py-2.5 text-[14px] last:border-0">
                     <span className="lbl w-16 sm:w-20">{i === 0 ? layer : ""}</span>
                     <Link href={`/technology/${s.id}`} className="flex-1 hover:text-accent-ink">{s.name}</Link>
-                    <span className={st.cls}>{st.text}</span>
+                    {admin && st.text === "Support dates unknown" ? <Link href={`/technology/${s.id}?edit=1&back=${encodeURIComponent(appHref(app.code, "/technology"))}`} className={`${st.cls} hover:text-ink`}>Support dates unknown: add them</Link> : <span className={st.cls}>{st.text}</span>}
                   </div>
                 );
               });
             })}
+            {target && <p className="mt-3 text-[13px] text-mute">Moving to <Link href={`/technology/${target.id}`} className="text-accent-ink hover:underline">{target.name}</Link></p>}
           </div>
         )}
-        {target && <p className="mt-3 text-[13px] text-mute">Planned upgrade: <span className="text-accent-ink">{target.name}</span></p>}
+        </EditStack>
+        {admin && app.stackText && <p className="mt-4 border-t border-line pt-3 text-[13px] text-mute">As the spreadsheet first had it: <span className="text-ink-2">{app.stackText}</span></p>}
       </Panel>
 
       {runwayRows.length >= 2 && (
-        <Panel title="Support runway" sub="How long each dated part stays patched">
-          <Runway rows={runwayRows} today={today} from={fromYear} to={toYear} labelWidth={200} />
-        </Panel>
+        <details className="group">
+          <summary className="link w-fit cursor-pointer list-none text-[14.5px] [&::-webkit-details-marker]:hidden"><span className="group-open:hidden">Show these dates as a timeline</span><span className="hidden group-open:inline">Hide the timeline</span></summary>
+          <Panel title="How long each part lasts" sub="Security fixes stop where the bar ends. Striped: security fixes only" className="mt-3">
+          <Runway rows={runwayRows} today={today} from={fromYear} to={toYear} labelWidth={200} rightWidth={190} />
+          </Panel>
+        </details>
       )}
 
       <Panel title="Repository">
-        {repo ? (
-          <dl className="-mt-1 text-[14px]">
-            <div className="flex justify-between gap-4 border-b border-line py-2.5">
-              <dt className="text-faint">GitHub</dt>
-              <dd>
-                <RepoLink name={repoName(repo.externalRef, repo.dataSource.settings)} />
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4 py-2.5">
+        <dl className="-mt-1 text-[14px]">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,3fr)] gap-4 border-b border-line py-2.5 last:border-0">
+            <dt className="text-faint">GitHub</dt>
+            <dd className="flex min-w-0">
+              <EditValue appId={app.id} field="repository" label="Repository" value={shownLinks(links).repository} holds={!!repo} max={200} mono placeholder="org/repo or a github.com link" hint="Leave it empty to unlink.">
+                {repo && <RepoLink name={repoName(repo.externalRef, repo.dataSource.settings)} />}
+              </EditValue>
+            </dd>
+          </div>
+          {repo && (
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,3fr)] gap-4 py-2.5">
               <dt className="text-faint">Last commit</dt>
               <dd className="text-ink-2">{app.activity.lastCommitAt ? ago(app.activity.lastCommitAt, today) : "Appears after the next GitHub sync"}</dd>
             </div>
-          </dl>
-        ) : (
-          <p className="text-[13.5px] text-faint">No repository linked. Link one under Code & tools on the Overview tab.</p>
-        )}
-      </Panel>
-    </div>
-  );
-}
-
-async function EditStack({ app, v, back }: { app: AppSummary; v: Vocab; back: string }) {
-  const [techs, used] = await Promise.all([
-    prisma.technology.findMany({ select: { id: true, name: true, category: true }, orderBy: [{ category: "asc" }, { name: "asc" }] }),
-    prisma.applicationTechnology.findMany({ where: { applicationId: app.id }, select: { technologyId: true, status: true } }),
-  ]);
-  return (
-    <div className="max-w-[880px]">
-      <Panel title={`Edit ${lower(v.technology)}`} sub="What it runs on today, and what it is moving to">
-        <Fresh><StackEditor
-          appId={app.id}
-          back={back}
-          was={stackStamp(used)}
-          techs={techs.map((t) => ({ id: t.id, name: t.name, group: TECH_CATEGORY_LABEL[t.category] }))}
-          categories={TECH_CATEGORIES.map((c) => ({ key: c, label: TECH_CATEGORY_LABEL[c] }))}
-          current={used.filter((s) => s.status === "current").map((s) => s.technologyId)}
-          target={used.find((s) => s.status === "target")?.technologyId ?? null}
-        /></Fresh>
+          )}
+        </dl>
       </Panel>
     </div>
   );

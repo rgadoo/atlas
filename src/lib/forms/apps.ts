@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Db } from "@/lib/db";
 import { sameText } from "@/lib/same-text";
 import { FIELD_LABEL, screenChange } from "@/lib/changes";
+import { isContactRole } from "@/lib/contacts";
 import { Lifecycle, Role, Sourcing } from "@/generated/prisma/enums";
 import { familyAndVersion } from "@/lib/import/cells";
 import { TECH_CATEGORIES } from "./catalog";
@@ -37,6 +38,16 @@ const summary = (head: string, fields: string[]) => {
 };
 
 /** Adds an app (id null) or saves its details. Returns its id and code. */
+/** A code that may be used for this app: the right shape, not taken by another. `existing` keeps the shape it was imported with. */
+export async function readCode(db: Db, raw: Raw, existing: { id: string; code: string } | null): Promise<string> {
+  const code = text(raw, "code", "Code", { required: true, max: Math.max(16, existing?.code.length ?? 0) });
+  if (code.toLowerCase() === "new" && code !== existing?.code) throw new FormError("Pick another code: “new” is the address of the page that adds an app.");
+  if (code !== existing?.code && !CODE.test(code)) throw new FormError("Code: up to 16 letters or digits, and - _ . after the first.");
+  const clash = await db.application.findFirst({ where: { code: sameText(code), ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { name: true } });
+  if (clash) throw new FormError(`${clash.name} already uses the code ${code}.`);
+  return code;
+}
+
 export function saveApp(db: Db, id: string | null, raw: Raw) {
   return attempt(async () => {
     const existing = id ? await db.application.findUnique({ where: { id }, select: { id: true, code: true, name: true, description: true } }) : null;
@@ -45,12 +56,12 @@ export function saveApp(db: Db, id: string | null, raw: Raw) {
     // Something longer that came from an import can stay as long as it is; it must not block the other boxes.
     const atMost = (max: number, now = "") => Math.max(max, now.length);
     const name = text(raw, "name", "Name", { required: true, max: atMost(120, existing?.name) });
-    const code = text(raw, "code", "Code", { required: true, max: atMost(16, existing?.code) });
-    // A code imported in another shape can stay as it is; a new or changed one follows the rule.
-    if (code.toLowerCase() === "new" && code !== existing?.code) throw new FormError("Pick another code: “new” is the address of the page that adds an app.");
-    if (code !== existing?.code && !CODE.test(code)) throw new FormError("Code: up to 16 letters or digits, and - _ . after the first.");
-    const clash = await db.application.findFirst({ where: { code: sameText(code), ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { name: true } });
-    if (clash) throw new FormError(`${clash.name} already uses the code ${code}.`);
+    const code = await readCode(db, raw, existing);
+
+    if (name.toLowerCase() !== existing?.name.toLowerCase()) {
+      const twin = await db.application.findFirst({ where: { name: sameText(name), archivedAt: null, ...(id && { NOT: { id } }) }, select: { name: true, code: true } });
+      if (twin) throw new FormError(`There is already an application called ${twin.name} (${twin.code}). Give this one a name that tells them apart.`);
+    }
 
     const areaId = uuid(raw.areaId);
     const area = areaId ? await db.businessArea.findUnique({ where: { id: areaId }, select: { id: true } }) : null;
@@ -58,7 +69,7 @@ export function saveApp(db: Db, id: string | null, raw: Raw) {
 
     const tierText = typeof raw.tier === "string" ? raw.tier : "";
     const tier = tierText ? Number(tierText) : null;
-    if (tier !== null && !(TIERS as readonly number[]).includes(tier)) throw new FormError("Tier is 1 to 5, or not set.");
+    if (tier !== null && !(TIERS as readonly number[]).includes(tier)) throw new FormError("Importance is 1 to 5, or not set.");
 
     const data = {
       code,
@@ -93,7 +104,7 @@ export function saveApp(db: Db, id: string | null, raw: Raw) {
         },
       },
     );
-    return { id: appId, code, changed: changes.length > 0 || !existing };
+    return { id: appId, code, changed: changes.length > 0 || !existing, moved: !!existing && existing.code !== code };
   });
 }
 
@@ -130,8 +141,12 @@ export function parseRoles(json: unknown): RoleEntry[] {
  * Replaces who fills each role on this app. At most one primary per role (the first ticked). An open
  * position nobody points to any more is closed, as the import does.
  */
-export function saveRoles(db: Db, appId: string, entries: RoleEntry[], was?: unknown) {
+export function saveRoles(db: Db, appId: string, entries: RoleEntry[], was?: unknown, only?: unknown) {
   return attempt(async () => {
+    // With `only`, the other roles are left alone, so two people can each change a different one.
+    if (only && !(ROLES as unknown[]).includes(only)) throw new FormError("Unknown role.");
+    const one = only ? { role: only as Role } : {};
+    if (only && entries.some((e) => e.role !== only)) throw new FormError("Only one role can be saved here.");
     const app = uuid(appId) ? await db.application.findUnique({ where: { id: appId }, select: { id: true } }) : null;
     if (!app) throw new FormError("This app no longer exists.");
 
@@ -168,6 +183,11 @@ export function saveRoles(db: Db, appId: string, entries: RoleEntry[], was?: unk
       if (isPrimary) primary.add(role);
       slots.push({ role, personId, positionId, newPosition, isPrimary });
     }
+    // Where the others are backups, somebody has to be the one they back up.
+    for (const role of ROLES.filter(isContactRole)) {
+      const on = slots.filter((s) => s.role === role);
+      if (on.length > 1 && !primary.has(role)) (on.find((s) => s.personId) ?? on[0]!).isPrimary = true;
+    }
 
     const added = [...newPeople.values()];
     const personIds = [...new Set(slots.flatMap((s) => (s.personId && !added.some((p) => p.id === s.personId) ? [s.personId] : [])))];
@@ -176,10 +196,10 @@ export function saveRoles(db: Db, appId: string, entries: RoleEntry[], was?: unk
     if ((await db.position.count({ where: { id: { in: positionIds } } })) !== positionIds.length) throw new FormError("A position on the list was closed. Reload the page and try again.");
 
     const { changes } = await screenChange(db, [app.id], async (tx) => {
-      const before = await tx.assignment.findMany({ where: { applicationId: app.id }, select: { role: true, personId: true, positionId: true, isPrimary: true } });
+      const before = await tx.assignment.findMany({ where: { applicationId: app.id, ...one }, select: { role: true, personId: true, positionId: true, isPrimary: true } });
       assertUnmoved(was, rolesStamp(before));
       if (added.length) await tx.person.createMany({ data: added });
-      await tx.assignment.deleteMany({ where: { applicationId: app.id } });
+      await tx.assignment.deleteMany({ where: { applicationId: app.id, ...one } });
       const opened = new Map<string, string>();
       for (const s of slots) {
         let positionId = s.positionId;

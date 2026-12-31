@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { AppTable, tableColumns } from "@/components/app-table";
 import { SUPPORT_BAND, byAttention, type AppRow } from "@/lib/rows";
-import type { Vocab } from "@/lib/vocab";
+import { tierText } from "@/lib/contacts";
+import { roleLabel, type Vocab } from "@/lib/vocab";
 
 export interface ExploreApp {
   row: AppRow;
@@ -25,7 +26,7 @@ type Swatch = { key: string; label: string; color: string | null; bright?: boole
 const SCORE: Swatch[] = [
   { key: "good", label: "Good", color: "var(--color-good)" },
   { key: "watch", label: "Watch", color: "var(--color-watch)" },
-  { key: "critical", label: "Critical", color: "var(--color-critical)" },
+  { key: "critical", label: "At risk", color: "var(--color-critical)" },
   { key: "not_assessed", label: "Not assessed", color: null },
 ];
 const SUPPORT: Swatch[] = (["ended", "soon", "ok", "unknown"] as const).map((k) => ({
@@ -34,10 +35,10 @@ const SUPPORT: Swatch[] = (["ended", "soon", "ok", "unknown"] as const).map((k) 
   color: k === "ended" ? "var(--color-critical)" : k === "soon" ? "var(--color-watch)" : k === "ok" ? "var(--color-good)" : null,
 }));
 const TIER: Swatch[] = [
-  { key: "1", label: "Tier 1", color: "var(--color-accent)", bright: true },
-  { key: "2", label: "Tier 2", color: "#4cc2ff", bright: true },
-  { key: "3", label: "Tier 3", color: "#a78bfa", bright: true },
-  { key: "4", label: "Tier 4–5", color: "#8a919e", bright: true },
+  { key: "1", label: "Most critical", color: "var(--color-accent)", bright: true },
+  { key: "2", label: "Importance 2", color: "#4cc2ff", bright: true },
+  { key: "3", label: "Importance 3", color: "#a78bfa", bright: true },
+  { key: "4", label: "Importance 4–5", color: "#8a919e", bright: true },
   { key: "none", label: "No tier", color: null },
 ];
 const LIFECYCLE: Swatch[] = [
@@ -48,7 +49,7 @@ const LIFECYCLE: Swatch[] = [
   { key: "retired", label: "Retired", color: null },
 ];
 const SWATCHES: Record<Mode, Swatch[]> = { support: SUPPORT, tier: TIER, lifecycle: LIFECYCLE, score: SCORE };
-const MODE_LABEL: Record<Mode, string> = { support: "Support", tier: "Tier", lifecycle: "Lifecycle", score: "Health score" };
+const MODE_LABEL: Record<Mode, string> = { support: "Software", tier: "Importance", lifecycle: "Lifecycle", score: "Health score" };
 
 function swatchKey(mode: Mode, r: AppRow): string {
   if (mode === "support") return r.support;
@@ -69,12 +70,13 @@ const groupOf = (a: ExploreApp, p: Pivot) => (p === "area" ? a.row.area.name : a
 export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTeams, vocab }: { apps: ExploreApp[]; initialArea: string | null; initialQuery: string; scoreReady: boolean; hasTeams: boolean; vocab: Vocab }) {
   const pivotLabel = (key: Pivot, label: string) => (key === "area" ? vocab.businessArea : key === "runtime" ? vocab.technology : label);
   const [pivot, setPivot] = useState<Pivot>("area");
-  const [mode, setMode] = useState<Mode>(scoreReady ? "score" : "support");
+  const [mode, setMode] = useState<Mode>("tier");
   const [list, setList] = useState(false);
   const [query, setQuery] = useState(initialQuery);
   const [only, setOnly] = useState<string | null>(null);
   const [area, setArea] = useState<string | null>(initialArea);
   const [selected, setSelected] = useState<string | null>(null);
+  const details = useRef<HTMLElement>(null);
 
   const swatches = SWATCHES[mode];
   const swatchOf = (r: AppRow) => swatches.find((s) => s.key === swatchKey(mode, r));
@@ -131,8 +133,8 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
 
       {/* Shown in both views: in List the swatches still filter, so their control must stay visible. */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="lbl mr-1">{list ? "Show" : "Colour"}</span>
-        <div className="flex rounded-[10px] border border-line bg-panel p-1" role="group" aria-label="Colour by">
+        <span className="lbl mr-1">{list ? "Show" : "Color"}</span>
+        <div className="flex rounded-[10px] border border-line bg-panel p-1" role="group" aria-label="Color by">
           {(["support", "tier", "lifecycle", "score"] as const).map((m) => (
             <button
               key={m}
@@ -165,7 +167,7 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
         )}
         <span>
           {visible.length === 1 ? "1 app" : `${visible.length} apps`}
-          {!list && <> · coloured by {MODE_LABEL[mode].toLowerCase()} · ringed = Tier 1. Click a bubble to focus it.</>}
+          {!list && <> · colored by {MODE_LABEL[mode].toLowerCase()} · ringed = most critical. Click a bubble to focus it.</>}
         </span>
       </div>
 
@@ -209,9 +211,14 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
                           key={a.row.code}
                           type="button"
                           title={`${a.row.name} · ${label}`}
-                          aria-label={`${a.row.name}: ${label}${a.row.tier ? `, Tier ${a.row.tier}` : ""}`}
+                          aria-label={`${a.row.name}: ${label}${a.row.tier ? `, ${tierText(a.row.tier)}` : ""}`}
                           aria-pressed={on}
-                          onClick={() => setSelected(a.row.code)}
+                          onClick={() => {
+                            setSelected(a.row.code);
+                            // On a small window the details sit below the bubbles.
+                            const box = details.current?.getBoundingClientRect();
+                            if (box && box.top > window.innerHeight - 160) details.current!.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }}
                           className={`flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full font-mono ${a.row.code.length > 5 ? "text-[8.5px] tracking-tight" : "text-[10px]"} font-semibold transition-transform hover:scale-110 ${color ? (sw?.bright ? "text-on-bright" : "text-on-fill") : "border border-dashed border-na bg-chip text-ink-2"}`}
                           style={{ background: color ?? undefined, boxShadow: ring }}
                         >
@@ -224,8 +231,8 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
             ))}
           </div>
 
-          <aside className="panel sticky top-5 min-w-0 flex-[1_1_300px] self-start p-5 xl:max-w-[360px]">
-            {sel ? <Focus app={sel} /> : <p className="text-[13.5px] text-mute">Click an app to see its details.</p>}
+          <aside ref={details} aria-live="polite" className="panel scroll-mt-4 sticky top-5 min-w-0 flex-[1_1_300px] self-start p-5 xl:max-w-[360px]">
+            {sel ? <Focus vocab={vocab} app={sel} /> : <p className="text-[13.5px] text-mute">Click an app to see its details.</p>}
           </aside>
         </div>
       )}
@@ -236,17 +243,18 @@ export function ExploreView({ apps, initialArea, initialQuery, scoreReady, hasTe
 /** Codes up to 7 characters fit a bubble in a smaller font; longer ones are cut and marked. */
 const bubbleCode = (code: string) => (code.length <= 7 ? code : `${code.slice(0, 6)}…`);
 
-function Focus({ app }: { app: ExploreApp }) {
+function Focus({ app, vocab }: { app: ExploreApp; vocab: Vocab }) {
   const r = app.row;
   // The support chip already names the worst part of the stack; don't repeat it as a flag.
   const flags = app.flags.filter((f) => f.tone !== "info" && !(r.supportDetail && f.label.startsWith(r.supportDetail)));
   const sup = SUPPORT_BAND[r.support];
   const facts: [string, string | null][] = [
     ["Area", r.area.name],
-    ["Dev manager", r.manager],
-    ["Business owner", r.owner],
+    [roleLabel(vocab, "support"), r.supporter],
+    [roleLabel(vocab, "dev_manager"), r.manager],
+    [roleLabel(vocab, "business_owner"), r.owner],
     ["Team", app.team || null],
-    ["Stack", r.stack || null],
+    ["What it runs on", r.stack || null],
     ["Hosting", app.host || null],
   ];
   const scoreColor = r.band === "good" ? "var(--color-good)" : r.band === "watch" ? "var(--color-watch)" : r.band === "critical" ? "var(--color-critical)" : "var(--color-na)";
@@ -264,7 +272,7 @@ function Focus({ app }: { app: ExploreApp }) {
           </div>
         )}
         <div className="min-w-0">
-          <div className="font-mono text-[12px] text-faint">{r.code}{r.tier ? ` · Tier ${r.tier}` : ""}</div>
+          <div className="font-mono text-[12px] text-faint">{r.code}{r.tier ? ` · ${tierText(r.tier)}` : ""}</div>
           <div className="text-[19px] leading-tight font-semibold">{r.name}</div>
           <span className={`${sup.chip} mt-1.5`} title={r.supportDetail ?? undefined}>{r.supportDetail && r.support !== "ok" ? `${sup.label}: ${r.supportDetail}` : sup.label}</span>
         </div>

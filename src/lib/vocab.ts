@@ -28,7 +28,9 @@ export const TERM_GROUPS = [
     title: "Roles",
     terms: [
       { key: "role.business_owner", label: "Business owner", default: "Business owner" },
-      { key: "role.dev_manager", label: "Dev manager", default: "Dev manager" },
+      { key: "role.dev_manager", label: "Technology owner", default: "Technology owner", hint: "Answers for how it is built" },
+      { key: "role.support", label: "Support", default: "Support", hint: "Fixes it day to day" },
+      { key: "role.custodian", label: "Custodian", default: "Custodian", hint: "Looks after the system and its data" },
       { key: "role.principal_architect", label: "Principal architect", default: "Principal architect" },
       { key: "role.developer", label: "Developer", default: "Developer" },
       { key: "role.dba", label: "DBA", default: "DBA" },
@@ -99,6 +101,10 @@ export function count(n: number, one: string, many: string): string {
 export function roleLabel(v: Vocab, role: string): string {
   return (v as Record<string, string>)[`role.${role}`] ?? role;
 }
+
+/** What the systems an app exchanges data with are called on its own page: the site's word, if it chose one. */
+export const connectionsWord = (v: Vocab): string => (v.integrations === DEFAULT_VOCAB.integrations ? "Connections" : v.integrations);
+export const connectionsTab = (v: Vocab): string => `${v.technology} and ${lower(connectionsWord(v))}`;
 
 /** The menu words that come from the vocabulary; plain data, so the server can hand it to the menu. */
 export type NavLabels = { applications: string; technology: string; integrations: string; people: string };

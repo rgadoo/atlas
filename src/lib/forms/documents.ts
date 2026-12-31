@@ -1,6 +1,7 @@
 /** Saving notes and documents, typed or uploaded. */
 import type { Db } from "@/lib/db";
 import { DOC_KINDS, MAX_DOC_CHARS, MAX_DOC_FILES } from "@/lib/documents";
+import { recordThing } from "@/lib/import/things";
 import { calendarDay } from "@/lib/scoring";
 import { attempt, choice, day, FormError, text, ticked, uuid, type Raw } from "./common";
 
@@ -31,7 +32,14 @@ export function saveDocument(db: Db, id: string | null, raw: Raw, now = new Date
       describesOn: day(raw, "describesOn", "Date") ?? calendarDay(now),
       author: text(raw, "author", "Written by", { max: 80 }),
     };
-    const doc = existing ? await db.document.update({ where: { id: existing.id }, data }) : await db.document.create({ data });
+    const says = (d: { title: string; status: string; body: string }) => `${d.title} · ${d.status} · ${d.body.length.toLocaleString("en-US")} characters`;
+    const doc = existing
+      ? await db.$transaction(async (tx) => {
+          const now = await tx.document.update({ where: { id: existing.id }, data });
+          await recordThing(tx, { kind: "document", id: now.id, label: now.title, field: "document", apps: [existing.applicationId, now.applicationId], was: existing, now, oldText: says(existing), newText: says(now) });
+          return now;
+        })
+      : await db.document.create({ data });
     if (!existing && doc.applicationId) await db.activity.create({ data: { applicationId: doc.applicationId, kind: "note", summary: `Added “${doc.title.slice(0, 120)}”`, actor: doc.author || "Screen edit" } });
     return { id: doc.id };
   });

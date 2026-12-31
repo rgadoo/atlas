@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { isAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
@@ -8,6 +9,7 @@ import { getPortfolio, getPositions, getShell, getVocab } from "@/lib/data";
 import { Avatar, Empty, PageHeader } from "@/components/ui";
 import { AdminEditLink } from "@/components/admin-edit";
 import { appHref, plainParams, plural } from "@/lib/format";
+import { tierText } from "@/lib/contacts";
 import { FilterBar } from "@/components/filter-bar";
 import { lower, roleLabel } from "@/lib/vocab";
 import type { AppSummary } from "@/lib/portfolio";
@@ -22,7 +24,9 @@ interface Card {
   roles: Set<string>;
 }
 
-const ROLES = ["business_owner", "dev_manager", "principal_architect", "developer", "dba", "analyst", "other"];
+const ROLES = ["business_owner", "dev_manager", "support", "custodian", "principal_architect", "developer", "dba", "analyst", "other"];
+
+export const generateMetadata = pageTitle((v) => v.people);
 
 export default async function PeoplePage({ searchParams }: PageProps<"/people">) {
   const sp = plainParams(await searchParams);
@@ -86,7 +90,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
     const only = c.apps.filter((a) => a.developers === 1).length;
     if (only) return { text: `Only developer on ${only} ${only === 1 ? "app" : "apps"}`, tone: "text-critical" };
     const leadT1 = c.apps.filter((a) => a.tier === 1 && a.people.some((p) => p.personId === c.id && p.role === "developer" && p.isPrimary)).length;
-    if (leadT1) return { text: `Lead on ${leadT1} Tier 1 ${leadT1 === 1 ? "app" : "apps"}`, tone: "text-watch" };
+    if (leadT1) return { text: `Lead on ${leadT1} of the most critical ${leadT1 === 1 ? "app" : "apps"}`, tone: "text-watch" };
     return { text: "Shared coverage on all apps", tone: "text-mute" };
   };
 
@@ -120,7 +124,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
 
   return (
     <div>
-      <PageHeader eyebrow={v.people} title={`${v.people} & staffing`} sub="Who keeps each app running, and where the coverage is thin." right={<AdminEditLink href="/people/new" label="+ Add a person" />} />
+      <PageHeader eyebrow="Who does what" title={v.people} sub="Who keeps each app running, and where the coverage is thin." right={<span className="flex flex-wrap items-center gap-4"><Link href={`/call${fArea ? `?area=${encodeURIComponent(fArea)}` : ""}`} className="link text-[13.5px]">Who do I call? →</Link><AdminEditLink href="/people/new" label="+ Add a person" /></span>} />
       <FilterBar
         params={sp}
         search={{ key: "q", placeholder: "Find a person or job title", value: sp.q ?? "" }}
@@ -130,18 +134,18 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
           { key: "role", label: "Role", options: roleOptions, value: fRole },
           ...(teamOptions.length ? [{ key: "team", label: "Team", options: teamOptions, value: fTeam }] : []),
         ]}
-        shown={`${plural(all.length, "person", "people")} of ${everyone}`}
+        shown={`${plural(all.length, "person", "people")} of ${everyone} named on an app`}
       />
       <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
         <div className="panel p-4"><div className="lbl">{v.people}</div><div className="mt-2 text-[32px] leading-none font-semibold">{filtered ? all.length : shell.people}</div><div className="mt-2 text-[13px] text-mute">{teams ? `across ${plural(teams, "team")}` : `named on ${plural(withPeople, "app")}`}</div></div>
         {positions.length > 0 && <div className="panel bg-gradient-to-br from-warn-soft to-panel p-4"><div className="lbl">Open positions</div><div className="mt-2 text-[32px] leading-none font-semibold text-watch">{positions.length}</div><div className="mt-2 text-[13px] text-mute">touching {plural(touched, "app")}</div></div>}
         {/* Only meaningful once developers are recorded: before that every app would "have none". */}
-        {builders.length > 0 && <Link href={appsHref("single-dev")} className="panel bg-gradient-to-br from-risk-soft to-panel p-4"><div className="lbl">Single points of failure</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>}
+        {builders.length > 0 && <Link href={appsHref("single-dev")} className="panel bg-gradient-to-br from-risk-soft to-panel p-4"><div className="lbl">Rely on one developer</div><div className="mt-2 text-[32px] leading-none font-semibold text-critical">{singleDev}</div><div className="mt-2 text-[13px] text-mute">apps with only one developer</div></Link>}
         {withPeople > 0 && <Link href={appsHref("no-architect")} className="panel p-4"><div className="lbl">No architect named</div><div className="mt-2 text-[32px] leading-none font-semibold">{noArch}</div><div className="mt-2 text-[13px] text-mute">of {plural(scoped.length, "app")}</div></Link>}
       </div>
 
       {all.length === 0 && filtered && <Empty>Nobody on an app matches these filters.</Empty>}
-      {all.length === 0 && !filtered && <Empty>Nobody is on an app yet. Add people on an app’s People tab, or upload a sheet with owner, manager and developer columns.</Empty>}
+      {all.length === 0 && !filtered && <Empty>Nobody is on an app yet. Add people on an app’s People tab, or upload a sheet with owner, support and developer columns.</Empty>}
       <div className={`grid grid-cols-1 gap-5 ${positions.length ? "xl:grid-cols-[1fr_380px]" : ""}`}>
         <div className="flex flex-col gap-6">
           {builders.length > 0 && (
@@ -152,7 +156,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
           )}
           {leaders.length > 0 && (
             <section>
-              <h2 className="mb-3 text-[17px] font-semibold">Owners, managers & architects</h2>
+              <h2 className="mb-3 text-[17px] font-semibold">Owners, support and architects</h2>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">{leaders.map((c) => <PersonCard key={c.id} c={c} />)}</div>
             </section>
           )}
@@ -187,7 +191,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
                 <div key={p.id} className="rounded-[10px] border border-dashed border-warn-line p-3">
                   <div className="flex items-center">
                     <span className="text-[14.5px] font-semibold">{p.title}</span>
-                    {top && <span className="chip ml-auto text-[11px]">Tier {top}</span>}
+                    {top && <span className="chip ml-auto text-[11px]">{tierText(top)}</span>}
                   </div>
                   <div className="mt-1 text-[12.5px] text-mute">
                     {p.team?.name ?? "No team"}

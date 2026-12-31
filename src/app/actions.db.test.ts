@@ -182,4 +182,27 @@ describe.skipIf(!url)("save actions", () => {
     expect(await goes(saveRolesAction(START, form(people)))).toMatchObject({ error: expect.stringContaining("Someone else changed this") });
     expect(await goes(saveStackAction(START, form({ appId: app, added: "not a list", back: "/" })))).toMatchObject({ error: expect.stringContaining("couldn't be read") });
   });
+
+  it("a value changed on the app's page stays there, unless the address itself changed", async () => {
+    const { saveValueAction, saveRolesAction, saveAppAction } = await import("./applications/_forms/actions");
+    const one = (o: Record<string, string>) => goes(saveValueAction(START, form({ appId: app, stay: "1", ...o })));
+    const stayed = { error: null, saved: true, n: 1 };
+    expect(await one({ key: "name", value: "Expenses", was: "Expense Desk" })).toEqual(stayed);
+    expect(await one({ key: "name", value: "Mine", was: "Expense Desk" })).toMatchObject({ error: expect.stringContaining("Someone else changed this") });
+    expect(await goes(saveRolesAction(START, form({ appId: app, only: "dba", entries: JSON.stringify([{ role: "dba", newPerson: "Dana Nguyen" }]), stay: "1" })))).toEqual(stayed);
+    const all = { id: app, name: "Expenses", areaId: area, lifecycle: "active", sourcing: "in_house", stay: "1" };
+    expect(await goes(saveAppAction(START, form({ ...all, code: "EXD" })))).toEqual(stayed);
+    expect(await goes(saveAppAction(START, form({ ...all, code: "EX2" })))).toBe("/applications/EX2?saved=1");
+    expect(await one({ key: "code", value: "EX3", was: "EX2" })).toBe("/applications/EX3?saved=1");
+  });
+
+  it("a document written on an app's page belongs to it and leaves you there", async () => {
+    const { saveDocumentAction, archiveDocumentAction } = await import("./documents/actions");
+    expect(await goes(saveDocumentAction(START, form({ applicationId: app, title: "Plan", body: "Words", kind: "note", describesOn: "2026-12-01", stay: "1" })))).toMatchObject({ error: null, saved: true });
+    const doc = await db.document.findFirstOrThrow();
+    expect(doc.applicationId).toBe(app);
+    const back = `/applications/EXD/notes/${doc.id}`;
+    expect(await goes(saveDocumentAction(START, form({ id: doc.id, applicationId: app, title: "Plan", body: "More", kind: "note", describesOn: "2026-12-01", back })))).toBe(`${back}?saved=1`);
+    expect(await goes(archiveDocumentAction(START, form({ id: doc.id, back: "/applications/EXD/notes" })))).toBe("/applications/EXD/notes?saved=removed");
+  });
 });

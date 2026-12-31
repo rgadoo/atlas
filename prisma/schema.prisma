@@ -45,6 +45,7 @@ model Person {
   id          String       @id @default(uuid()) @db.Uuid
   fullName    String       @map("full_name")
   email       String?      @unique
+  phone       String?
   jobTitle    String?      @map("job_title")
   teamId      String?      @map("team_id") @db.Uuid
   team        Team?        @relation(fields: [teamId], references: [id])
@@ -54,8 +55,21 @@ model Person {
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz
   assignments Assignment[]
   filled      Position[]   @relation("FilledBy")
+  workDays    WorkDay[]
 
   @@map("person")
+}
+
+/// Whether someone is working on a day, from a holiday or weekend sheet. Never the reason.
+model WorkDay {
+  personId String   @map("person_id") @db.Uuid
+  person   Person   @relation(fields: [personId], references: [id], onDelete: Cascade)
+  day      DateTime @db.Date
+  working  Boolean
+
+  @@id([personId, day])
+  @@index([day])
+  @@map("work_day")
 }
 
 enum PositionStatus {
@@ -89,6 +103,10 @@ enum Role {
   dba
   analyst
   other
+  /// Fixes it day to day.
+  support
+  /// Looks after the system and its data.
+  custodian
 
   @@map("role")
 }
@@ -146,6 +164,12 @@ model Application {
   sourcing         Sourcing                @default(in_house)
   dataTags         String[]                @default([]) @map("data_tags")
   stackRaw         String?                 @map("stack_raw")
+  /// The ID the company's own system catalog gives it, so a renamed app is still recognised.
+  catalogId        String?                 @unique @map("catalog_id")
+  /// The larger system it is part of.
+  parentId         String?                 @map("parent_id") @db.Uuid
+  parent           Application?            @relation("PartOf", fields: [parentId], references: [id], onDelete: SetNull)
+  parts            Application[]           @relation("PartOf")
   archivedAt       DateTime?               @map("archived_at") @db.Timestamptz
   createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz
@@ -163,6 +187,7 @@ model Application {
   documents        Document[]
 
   @@index([businessAreaId])
+  @@index([parentId])
   @@map("application")
 }
 
@@ -528,6 +553,8 @@ model ChangeSet {
   /// Imports only: answers given during review (which person a lookalike name is, what an unknown technology is).
   decisions Json            @default("{}")
   counts    Json            @default("{}")
+  /// Applied imports only: what "Undo this import" needs (src/lib/import/undo.ts). Null for imports made before it existed.
+  undo      Json?
   appliedAt DateTime?       @map("applied_at") @db.Timestamptz
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz

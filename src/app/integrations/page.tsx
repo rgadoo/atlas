@@ -1,29 +1,26 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { isAdmin } from "@/lib/admin";
-import { prisma } from "@/lib/db";
-import { getVocab, LIVE_FLOW } from "@/lib/data";
+import { getVocab } from "@/lib/data";
+import { flowFilters, flowMatches, getFlows } from "@/lib/flows";
 import { appHref, plainParams, plural } from "@/lib/format";
+import { ImpactPanel } from "@/components/impact-panel";
+import { METHOD } from "@/lib/methods";
+import { pageTitle } from "@/lib/title";
 import { FilterBar } from "@/components/filter-bar";
 import { PageHeader } from "@/components/ui";
 import { AdminEditLink } from "@/components/admin-edit";
 
-const METHOD: Record<string, string> = { rest_api: "REST API", file: "File", sftp: "SFTP", database_link: "DB link", message_queue: "Queue", other: "Other" };
 const METHOD_COLOR: Record<string, string> = { rest_api: "var(--color-good)", file: "var(--color-watch)", sftp: "var(--color-accent-ink)", database_link: "var(--color-critical)", message_queue: "#b392ff", other: "#8a93a3" };
+
+export const generateMetadata = pageTitle((v) => v.integrations);
 
 export default async function IntegrationsPage({ searchParams }: PageProps<"/integrations">) {
   await connection();
   const [v, admin] = await Promise.all([getVocab(), isAdmin()]);
   const sp = plainParams(await searchParams);
-  const focus = sp.focus?.toUpperCase() ?? null;
-  const fArea = sp.area?.toUpperCase() ?? "";
-  const fMethod = sp.method && Object.hasOwn(METHOD, sp.method) ? sp.method : "";
-  const fOwner = sp.owner ?? "";
-  const flows = await prisma.integration.findMany({
-    where: LIVE_FLOW,
-    include: { fromApplication: { include: { businessArea: true } }, toApplication: { include: { businessArea: true } }, fromExternal: true, toExternal: true, ownerTeam: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const { focus, area: fArea, method: fMethod, owner: fOwner } = flowFilters(sp);
+  const flows = await getFlows();
   const node = (app: { code: string; name: string } | null, ext: { name: string } | null) =>
     app ? { key: `a:${app.code}`, label: app.name, code: app.code, external: false } : { key: `x:${ext!.name}`, label: ext!.name, code: null, external: true };
   const rows = flows.map((f) => ({ f, from: node(f.fromApplication, f.fromExternal), to: node(f.toApplication, f.toExternal) }));
@@ -35,12 +32,8 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
   const ly = (k: string) => 20 + lefts.findIndex((n) => n.key === k) * rowH + (H - 20 - lefts.length * rowH) / 2;
   const ry = (k: string) => 20 + rights.findIndex((n) => n.key === k) * rowH + (H - 20 - rights.length * rowH) / 2;
   // A flow shows (and stays bright on the map) when it matches every filter.
-  const hit = (r: (typeof rows)[number]) =>
-    (!focus || r.from.code?.toUpperCase() === focus || r.to.code?.toUpperCase() === focus) &&
-    (!fArea || [r.f.fromApplication, r.f.toApplication].some((a) => a?.businessArea.code.toUpperCase() === fArea)) &&
-    (!fMethod || r.f.method === fMethod) &&
-    (!fOwner || (fOwner === "-" ? !r.f.ownerTeam : r.f.ownerTeam?.name === fOwner));
-  const filtering = !!(focus || fArea || fMethod || fOwner);
+  const hit = (r: (typeof rows)[number]) => flowMatches(r.f, sp);
+  const filtering = !!(sp.q || focus || fArea || fMethod || fOwner);
   const appOptions = [...new Map(rows.flatMap((r) => [r.from, r.to]).filter((n) => n.code).map((n) => [n.code!, n])).values()]
     .sort((x, y) => x.label.localeCompare(y.label))
     .map((n) => ({ value: n.code!, label: `${n.label} (${n.code})`, count: rows.filter((r) => r.from.code === n.code || r.to.code === n.code).length }));
@@ -57,14 +50,20 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
   return (
     <div>
       <PageHeader
-        eyebrow={v.integrations}
-        title="How data moves"
+        eyebrow="How data moves"
+        title={v.integrations}
         sub={flows.length ? `${flows.length} flows between apps and ${externals} outside systems. Senders on the left, receivers on the right.` : "Which apps send data to which, and how."}
-        right={<AdminEditLink href="/integrations/new" label="+ Add an integration" />}
+        right={
+          <span className="flex flex-wrap gap-3">
+            {flows.length > 0 && <a className="btn" href={`/integrations/export?${new URLSearchParams(sp)}`} download>Download</a>}
+            <AdminEditLink href="/integrations/new" label="+ Add an integration" />
+          </span>
+        }
       />
       {flows.length > 0 && (
         <FilterBar
           params={sp}
+          search={{ key: "q", placeholder: "Find a system or kind of data", value: sp.q ?? "" }}
           filters={[
             { key: "focus", label: v.application, options: appOptions, value: appOptions.find((o) => o.value.toUpperCase() === focus)?.value ?? sp.focus ?? "" },
             { key: "area", label: v.businessArea, options: areaOptions, value: areaOptions.find((o) => o.value.toUpperCase() === fArea)?.value ?? sp.area ?? "" },
@@ -78,11 +77,12 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
         <section className="rounded-[14px] border border-dashed border-line-2 px-6 py-12 text-center">
           <h2 className="text-[17px] font-semibold">No integrations recorded yet</h2>
           <p className="mx-auto mt-2 max-w-[520px] text-[14px] leading-relaxed text-mute">
-            Once flows between apps and outside systems are recorded, this page draws them as a map: senders on the left, receivers on the right, coloured by how the data travels.
+            Once flows between apps and outside systems are recorded, this page draws them as a map: senders on the left, receivers on the right, colored by how the data travels.
           </p>
         </section>
       ) : (
         <>
+          {focus && <ImpactPanel code={focus} className="mb-5" />}
           <section className="panel mb-5 overflow-x-auto p-5">
             <div className="mb-3 flex flex-wrap gap-4 text-[12.5px] text-mute">
               {methods.map((m) => (

@@ -20,17 +20,13 @@ Nobody can say today what next month's question will be. So a new question has t
 
 ## What others have learned
 
-This problem is common, and so is failing to fix it.
+This problem is common, and so is failing to fix it. A short, complete, current list beats a long, patchy one.
 
 | What was found | What it means for Atlas |
 | --- | --- |
-| In [a review of 24 large public organizations](https://www.gao.gov/products/GAO-16-511), only 4 had a complete list of their applications. The test was simple: cover every kind of system and every part of the organization; record name, description, owner and purpose; update it regularly | A short, complete, current list beats a long, patchy one |
-| [Another audit](https://sao.wa.gov/reports-data/audit-reports/controls-manage-outdated-computer-applications) found lists incomplete and inaccurate because of too few staff, competing priorities and lack of oversight | Upkeep has to take minutes, and someone has to be responsible for it |
 | People who run software catalogs named [clear ownership](https://contribute.cncf.io/techdocs/analyses/2023/backstage/insights-summary) as the top benefit. They also said culture is a harder barrier than technology, and that adoption needs a champion | Name an owner for every app, and a keeper for Atlas itself |
 | Guidance for one widely used catalog warns about [stale information](https://backstage.io/docs/golden-path/adoption/operate-after-launch): people need to see how fresh a page is and have a way to correct it | Show when each app was last confirmed, and by whom |
-| [Recovery planning guidance](https://nvlpubs.nist.gov/nistpubs/legacy/sp/nistspecialpublication800-34r1.pdf) says contact lists need checking more often than the rest of a plan, and a copy kept somewhere else | Check contacts more often, and make them printable for the day the network is down |
 | Testing problems often come from [too few or poor test environments and unclear responsibilities](https://www.sei.cmu.edu/blog/common-testing-problems-pitfalls-to-prevent-and-mitigate) | Record each app's environments and who looks after them |
-
 | People want answers but stall when faced with an empty report builder. [One company](https://observablehq.com/blog/the-failure-of-self-serve-analytics) saw 5 of 100 intended users stay active | Start from ready-made questions that can be changed, never from a blank page |
 | [Usability research on filters](https://www.nngroup.com/articles/applying-filters/) and [tables](https://www.nngroup.com/articles/data-tables/): show how many results each choice gives, keep the header and first column in view, make columns easy to change | How Find and report works |
 | [NetBox](https://netboxlabs.com/docs/netbox/en/stable/customization/custom-fields/), an established inventory tool, lets an admin add typed fields that appear everywhere by themselves. Its [saved filters](https://netboxlabs.com/docs/netbox/models/extras/savedfilter/) keep only the filter | Atlas does the same with fields, and also saves the columns, sorting and grouping |
@@ -119,11 +115,11 @@ Each app shows how complete these are, and **when they were last confirmed and b
 
 ### Following something to completion
 
-The questions themselves work today: import the sheet, keep its columns, save "apps without MFA" and pin it to the home page. This adds what a sheet's "Notes" and "Action items" columns try to do.
+The questions themselves work today: import the sheet, keep its columns, save "apps without MFA" and pin it to the home page. This adds what people otherwise write in a sheet's free-text columns.
 
 - **Objectives**: rules Atlas checks, such as "apps with sensitive data must require MFA for users". Each app shows **met**, **not met**, **exception**, **not known** or **doesn't apply**.
 - **Action items**: what, who and by when.
-- **Exceptions**: some gaps are accepted for now, such as an old desktop app due for replacement next year. An exception needs a reason, the person who approved it and an end date. When it expires, the app goes back to "not met".
+- **Exceptions**: some gaps are accepted for now, such as an app that is about to be retired. An exception needs a reason, the person who approved it and an end date. When it expires, the app goes back to "not met".
 - **Progress**: Atlas keeps the counts over time, so "are we getting better?" has an answer.
 - **Restricted** fields are visible only to people allowed to see them. A list of weak spots is sensitive.
 
@@ -198,7 +194,7 @@ Each app lists where it runs: production, test, training and so on. For each one
 
 - **Support**: main and backup contact, hours, vendor contact, runbook link, and how long the app can be down before it really hurts.
 - **On-call**: who is first and second for a stretch of dates, and which apps they cover.
-- **Availability**: who is working on which day, imported from a coverage sheet with a column per date. Atlas records only working or not working, never the reason.
+- **Availability** (built): who is working on which day, imported from a coverage sheet with a column per date. Atlas records only working or not working, never the reason.
 
 Together they answer what no single sheet can: **"on this day, which apps have nobody available?"** An app with no people recorded shows as "not known", not as uncovered.
 
@@ -220,13 +216,13 @@ A **Links** page for shared folders, team sites, forms, dashboards and policies,
 
 The page is built around support end dates. Those need exact versions, and most inventories say "SQL Server", not which one. With that data the page has little to show. It should first answer **"what do we run, and who knows it?"**: each technology, the apps using it, the people who work on them, and which apps have no version recorded.
 
-Support dates stay as a second view for apps with a known version. They are worth keeping: [audit guidance](https://sao.wa.gov/sites/default/files/2023-09/Managing_Outdated_IT_Applications_booklet.pdf) lists "running on an unsupported version" among the facts an inventory should hold. The home page shows "out of support" figures only once at least half the apps have versions. Nothing is deleted.
+Support dates stay as a second view for apps with a known version. They are worth keeping: an app on an unsupported version no longer gets security fixes. The home page shows "out of support" figures only once at least half the apps have versions. Nothing is deleted.
 
 ### Home page
 
 Home opens with what needs action: overdue items, objectives not met, days without cover, and apps due to be confirmed. The health score stays hidden, as it already does without assessments. Objectives and due dates are easier to act on than an average.
 
-**Release 2 is done when** a folder of analysis files loads in one go, an app with nineteen repositories shows them all next to its summary, picking a date lists the apps with nobody available, and no staff list creates a duplicate person without asking first.
+**Release 2 is done when** a folder of analysis files loads in one go, an app with many repositories shows them all next to its summary, picking a date lists the apps with nobody available, and no staff list creates a duplicate person without asking first.
 
 ## Release 3: everyone
 
@@ -259,7 +255,7 @@ The import reads any sheet with one row per app. Other shapes still need work:
 Also needed:
 
 - The first question is **what is this sheet about**: apps, people, availability, or repositories. Atlas suggests an answer.
-- Text after the name, such as "Funds Tracker (FT) - new project, not in production yet", must not make a second app. Atlas should offer to set its lifecycle to Planned.
+- Text after the name, such as "Route Planner (RPL) - planned for spring", must not make a second app. Atlas should offer to set its lifecycle to Planned.
 - A row that names several tools is offered as several apps.
 - Apps get **other names**, as people and technologies already have, so each sheet's spelling is learned once.
 - A sheet about one thing never changes another. Loading a security sheet doesn't change managers unless someone ticks that box.
@@ -294,7 +290,7 @@ Never run `docker compose down -v` or `prisma migrate reset` on an installation 
 
 ## Ready to be an open project
 
-- **A licence.** The repository is public but has none, so nobody else may legally reuse or change it.
+- **A licence** (done). MIT: anyone may use, change and share it.
 - **Protection against leaks.** Spreadsheets are already ignored by Git, but Markdown and HTML reports and database backups are not. Add an ignored `private/` folder, and a check that blocks report files elsewhere.
 - **A contributing guide**, issue templates that warn against pasting real data (into the project or into an AI tool the organization hasn't approved), and a private way to report security problems.
 - **Automatic checks** on every proposed change: tests, including the database ones that are skipped by default today, and the upgrade test.
@@ -310,7 +306,7 @@ Each step is useful alone and safe to install over the one before.
 | Release | Step | Why here |
 | --- | --- | --- |
 | **Done** | Find and report, saved questions, downloads and printing; fields without code; import of any sheet with one row per app; documents | Useful to everyone from the first day |
-| **1** | Safe base: backup and upgrade test, leak protection, licence, a name on every change | Protects the data already loaded |
+| **1** | Safe base: backup and upgrade test, leak protection, a name on every change | Protects the data already loaded |
 | **1** | Import: sheet types, cell comments, other names for apps | Every later step loads data through it |
 | **1** | App basics with confirmation dates | Answers are only as good as the facts behind them |
 | **1** | Objectives, exceptions and action items; one-page summary | Turns "what is wrong" into "who fixes it by when" |
@@ -368,4 +364,3 @@ Each has a suggested answer that the plan assumes until someone says otherwise.
 | Who may see security answers before sign-in exists? | Everyone who can open Atlas can, so keep it on one computer until then |
 | Can everyone see everyone's availability? | Staff, yes: working or not working only. Clients, no |
 | Who are the clients? | Staff in the business areas that use the apps. Members of the public are out of scope |
-| Which licence? | Apache 2.0: free to use and change, with patent protection |

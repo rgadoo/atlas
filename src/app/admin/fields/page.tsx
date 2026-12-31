@@ -1,4 +1,6 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
+import { factKey } from "@/lib/facts/fields";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
@@ -6,6 +8,8 @@ import { getVocab } from "@/lib/data";
 import { TYPE_LABEL } from "@/lib/facts/values";
 import { lower } from "@/lib/vocab";
 import { AdminHeader, AdminTable, CELL, ROW } from "../admin-ui";
+
+export const generateMetadata = pageTitle("Facts to keep");
 
 /** Settings → Fields: the facts people added about every app. */
 export default async function AdminFieldsPage() {
@@ -35,7 +39,7 @@ export default async function AdminFieldsPage() {
             </td>
             <td className={CELL}>{f.groupName}</td>
             <td className={CELL}>{TYPE_LABEL[f.type]}</td>
-            <td className={CELL}>{f._count.values} of {apps}</td>
+            <td className={CELL}>{f._count.values} of {apps}{!f.archivedAt && <Link href={`/data/type?field=${encodeURIComponent(factKey(f.key))}`} className="link ml-3">Fill in</Link>}</td>
           </tr>
         ))}
       </AdminTable>

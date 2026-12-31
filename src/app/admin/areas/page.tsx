@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
@@ -5,6 +6,8 @@ import { prisma } from "@/lib/db";
 import { getVocab } from "@/lib/data";
 import { lower } from "@/lib/vocab";
 import { AdminHeader, AdminTable, CELL, ROW } from "../admin-ui";
+
+export const generateMetadata = pageTitle((v) => v.businessAreas);
 
 /** Settings → Business areas: the groups apps belong to, in sidebar order. */
 export default async function AdminAreasPage() {
@@ -15,7 +18,7 @@ export default async function AdminAreasPage() {
     prisma.businessArea.findMany({ include: { _count: { select: { applications: { where: { archivedAt: null } } } } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
   ]);
   return (
-    <div className="max-w-[880px]">
+    <div className="max-w-[980px]">
       <AdminHeader
         title={v.businessAreas}
         sub={`Every ${lower(v.application)} belongs to one. They list in this order in the sidebar.`}

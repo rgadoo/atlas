@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import { Fresh } from "@/components/fresh";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -17,6 +18,8 @@ const LockIcon = () => (
     <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
   </svg>
 );
+
+export const generateMetadata = pageTitle("Settings");
 
 /** Where editing is turned on with ATLAS_ADMIN_KEY, then the settings that shape every page. */
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
@@ -79,7 +82,7 @@ function KeyNotSet({ short }: { short: boolean }) {
 async function SettingsHome() {
   const [areas, v, fields] = await Promise.all([prisma.businessArea.count(), getVocab(), prisma.customField.count({ where: { archivedAt: null } })]);
   const pages = [
-    { href: "/admin/areas", title: v.businessAreas, what: `The groups ${lower(v.applications)} belong to, their order and colours.`, count: plural(areas, lower(v.businessArea), lower(v.businessAreas)) },
+    { href: "/admin/areas", title: v.businessAreas, what: `The groups ${lower(v.applications)} belong to, their order and colors.`, count: plural(areas, lower(v.businessArea), lower(v.businessAreas)) },
     { href: "/admin/fields", title: "Fields", what: `Something new to record about every ${lower(v.application)}. Add it here and it works in filters, reports and uploads.`, count: plural(fields, "added field") },
     { href: "/admin/vocabulary", title: "Wording", what: `The words on menus and labels, such as ${v.businessArea} or ${roleLabel(v, "business_owner")}.`, count: "" },
   ];

@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { firstContact } from "@/lib/attention";
+import { tierText } from "@/lib/contacts";
 import type { AppSummary } from "@/lib/portfolio";
-import { ACTIVITY_COLOR, ACTIVITY_LABEL, BAND, appHref } from "@/lib/format";
-import { SUPPORT_BAND, type SupportBand } from "@/lib/rows";
-import { AvatarStack, FlagChip, ScoreRing, Sparkline } from "./ui";
+import { appHref, shortText } from "@/lib/format";
+import { lower, roleLabel, type Vocab } from "@/lib/vocab";
 
 /** The one-line stack shown on cards: runtime · database · hosting. */
 export function stackLine(app: AppSummary): string {
@@ -12,60 +13,26 @@ export function stackLine(app: AppSummary): string {
   return (main.length ? main : cur.map((s) => s.name)).join(" · ");
 }
 
-const TONE_ORDER = { risk: 0, warn: 1, info: 2 } as const;
-
-/** One app as a card. Only what is known is shown: no score ring until scored, no activity until a repo is linked. */
-export function AppCard({ app, support }: { app: AppSummary; support: SupportBand }) {
-  const devs = app.people.filter((p) => p.role === "developer" && !p.open);
-  const manager = app.people.find((p) => p.role === "dev_manager" && !p.open)?.name;
-  const act = app.activity.status;
-  // Cards show real risks only; gaps such as "no architect" live on the app page and in filters.
-  const flags = app.flags.filter((f) => f.tone !== "info").sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
-  const sup = SUPPORT_BAND[support];
+/** One app at a glance: what it does, what it is built with, who to ask. How it is doing is on its Health tab. */
+export function AppCard({ app, v }: { app: AppSummary; v: Vocab }) {
+  const call = firstContact(app);
   const stack = stackLine(app);
   return (
     <Link href={appHref(app.code)} className="panel flex flex-col gap-3 p-4 transition-colors hover:border-line-2">
       <div className="flex items-start gap-3">
-        <span className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-[10px] border border-code-line bg-code-bg font-mono text-[11px] font-semibold text-code-ink" title={app.code}>
+        <span className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-[10px] border border-code-line bg-code-bg font-mono text-[11px] font-semibold text-code-ink" aria-hidden="true">
           {app.code}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-semibold">{app.name}</div>
-          <div className="text-[12.5px] text-mute">
-            {app.tier ? `Tier ${app.tier}` : "Tier not set"}
-            {app.rating.score !== null && (
-              <>
-                {" "}· <span className={BAND[app.rating.band].text}>{BAND[app.rating.band].label}</span>
-              </>
-            )}
-          </div>
+          <div className="text-[15px] leading-snug font-semibold">{app.name}</div>
+          <div className="text-[13px] text-mute">{tierText(app.tier)}</div>
         </div>
-        {app.rating.score !== null ? <ScoreRing score={app.rating.score} band={app.rating.band} /> : <span className={sup.chip}>{sup.label}</span>}
       </div>
-      <div className="font-mono text-[12px] leading-relaxed text-ink-2">{stack || <span className="text-faint">No stack recorded</span>}</div>
-      {flags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {flags.slice(0, 3).map((f) => (
-            <FlagChip key={f.key} flag={f} />
-          ))}
-          {flags.length > 3 && <span className="chip">+{flags.length - 3}</span>}
-        </div>
-      )}
-      {(app.links.repository || devs.length > 0 || manager) && (
-        <div className="mt-auto flex items-center gap-3 border-t border-line pt-3">
-          {devs.length > 0 ? <AvatarStack people={devs} /> : manager ? <span className="text-[12.5px] text-mute">Dev manager · <span className="text-ink-2">{manager}</span></span> : null}
-          {app.links.repository && (
-            <>
-              <span className="ml-auto">
-                <Sparkline values={app.activity.weekly} color={ACTIVITY_COLOR[act]} />
-              </span>
-              <span className="w-16 text-right text-[12.5px]" style={{ color: ACTIVITY_COLOR[act] }}>
-                {ACTIVITY_LABEL[act]}
-              </span>
-            </>
-          )}
-        </div>
-      )}
+      <p className="text-[14px] leading-relaxed text-ink-2">{app.description.trim() ? shortText(app.description, 110) : <span className="text-faint">Nobody has written down what it does yet.</span>}</p>
+      {stack && <div className="text-[13px] leading-relaxed text-mute">{stack}</div>}
+      <div className="mt-auto border-t border-line pt-3 text-[13.5px] text-mute">
+        {call ? <>Ask <span className="font-medium text-ink-2">{call.name}</span>, {lower(roleLabel(v, call.role))}</> : "Nobody named to ask"}
+      </div>
     </Link>
   );
 }

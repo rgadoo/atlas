@@ -1,10 +1,16 @@
 import { calendarDay, type Band } from "@/lib/scoring";
+import { SETTINGS } from "@/lib/settings";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const monthYear = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 export const dayMonth = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+/** "3:42 PM", in the team's time zone. */
+export const clock = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: SETTINGS.timeZone, hour: "numeric", minute: "2-digit" }).format(d);
 export const fullDate = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+
+/** "Thu, Dec 31": a stored day, with its weekday, for reading a calendar. */
+export const weekday = (d: Date) => `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]}, ${dayMonth(d)}`;
 
 export function ago(d: Date, now: Date): string {
   const mins = Math.round((now.getTime() - d.getTime()) / 60_000);
@@ -21,7 +27,8 @@ export const daysBetween = (a: Date, b: Date) => Math.round((calendarDay(b).getT
 export const BAND: Record<Band, { label: string; color: string; text: string }> = {
   good: { label: "Good", color: "var(--color-good)", text: "text-good" },
   watch: { label: "Watch", color: "var(--color-watch)", text: "text-watch" },
-  critical: { label: "Critical", color: "var(--color-critical)", text: "text-critical" },
+  // Not "Critical": that word is for how important an app is, not how healthy.
+  critical: { label: "At risk", color: "var(--color-critical)", text: "text-critical" },
   not_assessed: { label: "Not assessed", color: "var(--color-na)", text: "text-faint" },
 };
 
@@ -52,11 +59,24 @@ export function plainParams(sp: Record<string, string | string[] | undefined>): 
 export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 /** Link to an app's page; codes may hold any characters, so they are encoded. */
+/** The start of a long text, cut at a sentence if one ends early enough, else at a word. */
+export function shortText(s: string, max = 240): string {
+  const t = s.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"));
+  if (stop > max / 3) return cut.slice(0, stop + 1);
+  const word = cut.lastIndexOf(" ");
+  return `${cut.slice(0, word > 0 ? word : max).trimEnd()}…`;
+}
+
 export const appHref = (code: string, sub = "") => `/applications/${encodeURIComponent(code)}${sub}`;
 
 export const ROLE_LABEL: Record<string, string> = {
   business_owner: "Business owners",
-  dev_manager: "Dev manager",
+  dev_manager: "Technology owner",
+  support: "Support",
+  custodian: "Custodian",
   principal_architect: "Principal architect",
   developer: "Staff",
   dba: "DBA",
@@ -103,3 +123,9 @@ export function primaryLink<T extends { linkKind: string; status: string; isPrim
       .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || b.updatedAt.getTime() - a.updatedAt.getTime())[0] ?? null
   );
 }
+
+/** The text itself when it is a web address. */
+export const webUrl = (s: string): string | null => (/^https?:\/\/\S+$/i.test(s) ? s : null);
+/** Where a build job lives: its own address, or its path on the build server ("team/job" is /job/team/job/job). */
+export const pipelineUrl = (ref: string, base?: string | null): string | null =>
+  webUrl(ref) ?? (base && webUrl(base) ? `${base.replace(/\/+$/, "")}/${ref.split("/").filter(Boolean).map((p) => `job/${encodeURIComponent(p)}`).join("/")}` : null);

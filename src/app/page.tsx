@@ -5,10 +5,11 @@ import { STARTERS } from "@/lib/facts/fields";
 import { ask, fromQuery } from "@/lib/facts/query";
 import { BAND, ago, appHref, daysBetween, dayMonth, firstParam, monthYear, plural } from "@/lib/format";
 import { lastSupportDay, supportStatus } from "@/lib/scoring";
-import { appRow, appSupport, byAttention, coverage, SUPPORT_BAND, type Coverage } from "@/lib/coverage";
+import { appRow, appSupport, byAttention, coverage, SUPPORT_BAND } from "@/lib/coverage";
 import { AppTable, ViewToggle } from "@/components/app-table";
 import { Avatar, Empty, Panel, Sparkline } from "@/components/ui";
-import { count, lower } from "@/lib/vocab";
+import type { AppSummary } from "@/lib/portfolio";
+import { count, lower, roleLabel, type Vocab } from "@/lib/vocab";
 
 export default async function PulsePage({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
@@ -78,15 +79,13 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
         </div>
       </div>
 
-      <Questions />
-
-      <CoverageStrip cov={cov} />
+      <Known apps={apps} v={v} />
 
       {list ? (
         <AppTable rows={apps.map((a) => appRow(a, today)).sort(byAttention)} vocab={v} />
       ) : (
         <>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(155px,1fr))] sm:gap-4">
             {index !== null && (
               <div className="panel p-4">
                 <div className="lbl">Portfolio score</div>
@@ -106,18 +105,18 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
               </div>
             )}
             {cov.withStack > 0 && (
-              <Tile href="/applications?filter=ended" label="Out of support" value={pastEnd.length} tone={pastEnd.length ? "risk" : undefined}>
-                {pastEnd.length ? "apps run on something the vendor no longer patches" : "nothing in the recorded stacks is past support"}
+              <Tile href="/applications?filter=ended" label="Outdated software" value={pastEnd.length} tone={pastEnd.length ? "risk" : undefined}>
+                {pastEnd.length ? "apps run on something its maker no longer fixes" : "nothing recorded is outdated"}
               </Tile>
             )}
             {cov.withStack > 0 && (
-              <Tile href="/technology" label="Ending in 12 months" value={cliffs.length} tone={cliffs.length ? "warn" : undefined}>
-                apps whose stack loses support within a year
+              <Tile href="/find?f=expiring~not~None%7C&cols=area,tier,role.dev_manager,expiring,expiring_on,target&sort=expiring_on" label="Outdated within a year" value={cliffs.length} tone={cliffs.length ? "warn" : undefined}>
+                apps with an upgrade to plan
               </Tile>
             )}
             {tier1.length > 0 && (
-              <Tile href="/applications?filter=tier1" label="Tier 1" value={tier1.length}>
-                critical apps{cov.withStack ? ` · ${tier1.filter((a) => support.get(a.code)!.band === "ended").length} out of support` : ""}
+              <Tile href="/applications?filter=tier1" label="Most critical" value={tier1.length}>
+                apps that matter most{cov.withStack ? ` · ${tier1.filter((a) => support.get(a.code)!.band === "ended").length} on outdated software` : ""}
               </Tile>
             )}
             {shell.openPositions > 0 && (
@@ -130,24 +129,12 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
                 apps with no principal architect recorded
               </Tile>
             )}
-            {cov.assessed > 0 && (
-              <div className="panel p-4">
-                <div className="lbl">Assessed</div>
-                <div className="mt-2 flex items-baseline gap-1.5">
-                  <span className="text-[32px] leading-none font-semibold">{cov.assessed}</span>
-                  <span className="text-mute">of {apps.length}</span>
-                </div>
-                <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-line">
-                  <div className="h-full bg-accent" style={{ width: `${(cov.assessed / apps.length) * 100}%` }} />
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_360px]">
             <Panel
               title="Portfolio map"
-              sub={cov.scoreReady ? "Every square is an app, coloured by score" : "Every square is an app, coloured by support status"}
+              sub={cov.scoreReady ? "Every square is an app, colored by score" : "Every square is an app, colored by whether its software is up to date"}
               action={<Link className="link" href="/explore">Open in Explore →</Link>}
             >
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -196,8 +183,8 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
               {!cov.scoreReady && <p className="mt-2 text-[12px] text-faint">Switches to the health score once three or more apps are assessed.</p>}
             </Panel>
 
-            <Panel title="Support cliffs" action={<Link className="link" href="/technology">Runway →</Link>}>
-              {cliffList.length === 0 && <Empty>{cov.withStack ? "Nothing past or near end of support." : "No technology recorded yet. A Tech stack column in your sheet fills this in."}</Empty>}
+            <Panel title="Outdated, or soon" action={<Link className="link" href="/technology">All dates →</Link>}>
+              {cliffList.length === 0 && <Empty>{cov.withStack ? "Nothing recorded is outdated, or will be soon." : "No technology recorded yet. A Tech stack column in your sheet fills this in."}</Empty>}
               <div className="flex flex-col gap-2">
                 {cliffList.map((t) => {
                   const days = daysBetween(today, t.last);
@@ -228,7 +215,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <Panel title="This week">
+            <Panel title="Recent changes">
               {feed.length === 0 && <Empty>Nothing has changed yet.</Empty>}
               <ul className="flex flex-col gap-3">
                 {feed.map((f) => (
@@ -247,7 +234,7 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
               </ul>
             </Panel>
             {cov.hasDevelopers ? (
-              <Panel title="Key-person risk" action={<Link className="link" href="/people">People →</Link>}>
+              <Panel title="Who carries the most" action={<Link className="link" href="/people">People →</Link>}>
                 <p className="-mt-2 mb-4 text-[13.5px] text-mute">Developers spread across the most apps</p>
                 <div className="flex flex-col gap-3.5">
                   {keyPeople.map((p, i) => (
@@ -266,11 +253,12 @@ export default async function PulsePage({ searchParams }: PageProps<"/">) {
               <section className="rounded-[14px] border border-dashed border-line-2 p-5">
                 <h2 className="text-[17px] font-semibold text-ink-2">Coming as data arrives</h2>
                 <p className="mt-2 text-[13.5px] leading-relaxed text-mute">
-                  Key-person risk{cov.scoreReady ? "" : " and the health score"} stay hidden until there is something real to show. Add developers to your sheet, or link repositories, and they appear here on their own.
+                  Who carries the most{cov.scoreReady ? "" : " and the health score"} stay hidden until there is something real to show. Add developers to your sheet, or link repositories, and they appear here on their own.
                 </p>
               </section>
             )}
           </div>
+          <Questions />
         </>
       )}
     </div>
@@ -306,59 +294,48 @@ function Tile({ href, label, value, tone, children }: { href: string; label: str
   );
 }
 
-/** What Atlas knows so far: each kind of data, and what it would switch on. Hidden once nearly everything is in. */
-function CoverageStrip({ cov }: { cov: Coverage }) {
-  const items: { label: string; have: number; unlock: string; href: string }[] = [
-    { label: "Owners & managers", have: cov.withOwners, unlock: "Add owner or manager columns to your sheet.", href: "/data" },
-    { label: "Tech stack", have: cov.withStack, unlock: "Add a Tech stack column to unlock support dates.", href: "/data" },
-    { label: "Developers", have: cov.withDevelopers, unlock: "Add a Developers column to unlock key-person risk and teams.", href: "/data" },
-    { label: "Repositories", have: cov.withRepo, unlock: "Link repositories to unlock code activity.", href: "/data" },
-    { label: "Builds & scans", have: cov.withPipelineOrScan, unlock: "Link Jenkins jobs or Veracode profiles to unlock build and security health.", href: "/data" },
-    { label: "Assessments", have: cov.assessed, unlock: "Assessments unlock the health score.", href: "/applications" },
+/** How much is recorded about the applications, kind by kind. Each opens the list of those still missing it. */
+function Known({ apps, v }: { apps: AppSummary[]; v: Vocab }) {
+  const named = (a: AppSummary, ...roles: string[]) => a.people.some((p) => !p.open && roles.includes(p.role));
+  const missing = (f: string) => `/find?f=${f}~empty&cols=area,tier,role.support,role.dev_manager&sort=tier`;
+  const items: { label: string; have: number; href: string }[] = [
+    { label: "What it does", have: apps.filter((a) => a.description.trim()).length, href: missing("description") },
+    { label: roleLabel(v, "business_owner"), have: apps.filter((a) => named(a, "business_owner")).length, href: missing("role.business_owner") },
+    { label: roleLabel(v, "dev_manager"), have: apps.filter((a) => named(a, "dev_manager")).length, href: missing("role.dev_manager") },
+    { label: roleLabel(v, "support"), have: apps.filter((a) => named(a, "support")).length, href: missing("role.support") },
+    { label: "Developers", have: apps.filter((a) => a.developers > 0).length, href: missing("role.developer") },
+    { label: v.technology, have: apps.filter((a) => a.stack.some((s) => s.status === "current")).length, href: missing("tech") },
+    { label: "Code repository", have: apps.filter((a) => a.links.repository).length, href: missing("repository") },
+    { label: "Reviews", have: apps.filter((a) => a.assessment).length, href: missing("assessed") },
   ];
-  if (items.every((i) => i.have / cov.apps >= 0.8)) return null;
+  const total = Math.round((items.reduce((n, i) => n + i.have, 0) / (items.length * apps.length)) * 100);
   return (
-    <section className="panel p-5">
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="text-[15px] font-semibold">What Atlas knows so far</h2>
-        <span className="text-[13px] text-mute">Each kind of data switches on more of the dashboard. Nothing is shown as a risk until it is actually known.</span>
-        <Link href="/data" className="link ml-auto text-[13px]">Add data →</Link>
+    <Panel title="How much we know" sub={<>{total}% filled in<span className="max-sm:hidden">. Click one to see which {lower(v.applications)} are missing it</span></>} action={<Link href="/data" className="link">Add data →</Link>}>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+        {items.map((i) => (
+          <Link key={i.label} href={i.have < apps.length ? i.href : "/applications"} className="group">
+            <div className="flex items-baseline gap-2 text-[14px]"><span className="flex-1 group-hover:text-accent-ink">{i.label}</span><b className="font-semibold">{i.have}</b><span className="text-[13px] text-mute">of {apps.length}</span></div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line"><div className="h-full bg-good" style={{ width: `${(i.have / apps.length) * 100}%` }} /></div>
+          </Link>
+        ))}
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5">
-        {items.map((i) =>
-          i.have > 0 ? (
-            <div key={i.label} className="rounded-[10px] border border-line bg-panel-2 p-3">
-              <div className="text-[13px] font-medium">{i.label}</div>
-              <div className="my-2 h-1 overflow-hidden rounded-full bg-line">
-                <div className="h-full bg-good" style={{ width: `${(i.have / cov.apps) * 100}%` }} />
-              </div>
-              <div className="text-[12px] text-mute">{i.have} of {cov.apps} apps</div>
-            </div>
-          ) : (
-            <Link key={i.label} href={i.href} className="rounded-[10px] border border-dashed border-line-2 p-3 hover:border-faint">
-              <div className="text-[13px] font-medium text-ink-2">{i.label}</div>
-              <div className="mt-1.5 text-[12px] leading-snug text-mute">{i.unlock}</div>
-            </Link>
-          ),
-        )}
-      </div>
-    </section>
+    </Panel>
   );
 }
 
 /** A brand-new Atlas: one clear first step instead of a dashboard of zeros. */
 function Welcome() {
   const steps = [
-    { n: 1, title: "Bring your list", body: "Upload the spreadsheet you already keep: one row per app. Atlas matches the columns for you and shows every change before saving.", href: "/data", cta: "Add data" },
-    { n: 2, title: "Fill the gaps", body: "Atlas shows what it knows and what is missing, such as developers or support dates, so you can add them over time." },
-    { n: 3, title: "Connect your tools", body: "Linking GitHub, Jenkins or Veracode adds code activity, builds and security to each app.", href: "/data", cta: "See connected tools" },
+    { n: 1, title: "Your list of applications", body: "Upload the spreadsheet you already keep: one row per application. Atlas matches the columns for you and shows every change before saving.", href: "/import", cta: "Upload it" },
+    { n: 2, title: "A staff list with phone numbers", body: "One upload gives everyone you might need to call a number. People who look after nothing are ignored." },
+    { n: 3, title: "The holiday or weekend sheet", body: "Names down the side, a yes or no for each date. Atlas then knows who to call on that day." },
   ];
   return (
     <div className="mx-auto flex max-w-[760px] flex-col gap-6 pt-6">
       <div>
         <div className="lbl mb-2">Welcome</div>
         <h1 className="text-[34px] leading-tight font-semibold tracking-tight">Let&apos;s map your portfolio</h1>
-        <p className="mt-2 text-[15px] text-mute">Atlas is empty. The dashboard fills in as data arrives, starting with your app list.</p>
+        <p className="mt-2 text-[15px] text-mute">Atlas is empty. Three sheets you probably already have fill most of it. The first is enough to start.</p>
       </div>
       <ol className="flex flex-col gap-3">
         {steps.map((s) => (

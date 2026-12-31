@@ -44,7 +44,7 @@ describe("saving while editing is off", () => {
     jar.touched = [];
   });
 
-  it("finds the action files", () => expect(Object.keys(files).length).toBeGreaterThanOrEqual(14));
+  it("finds the action files", () => expect(Object.keys(files).length).toBeGreaterThanOrEqual(13));
 
   for (const [path, load] of Object.entries(files)) {
     it(`${path} refuses every action and never reaches the database`, async () => {

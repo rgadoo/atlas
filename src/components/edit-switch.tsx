@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { lock } from "@/app/admin/actions";
+import { UnlockButton } from "./unlock-button";
 
 const Pencil = () => (
   <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.8 2.7 13.3 5.2 5.5 13H3v-2.5zM9 4.5 11.5 7" /></svg>
@@ -18,9 +18,9 @@ export function EditSwitch({ on }: { on: boolean }) {
   const here = path === "/admin" ? "/admin" : query.size ? `${path}?${query}` : path;
   if (!on)
     return path === "/admin" ? null : (
-      <Link href={`/admin?next=${encodeURIComponent(here)}`} className="btn px-3 py-1.5 text-[13px] whitespace-nowrap">
+      <UnlockButton className="btn px-3 py-1.5 text-[13px] whitespace-nowrap">
         <Pencil /> Turn on editing
-      </Link>
+      </UnlockButton>
     );
   return (
     <form action={lock} className="flex items-center gap-2.5 rounded-[10px] border border-accent-line bg-accent-bg py-1 pr-1 pl-3 text-[13px] whitespace-nowrap text-accent-ink">

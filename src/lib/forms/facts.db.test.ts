@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { undoRun } from "@/lib/import/undo";
 import { assertEdgeDatabase } from "../../../scripts/edge-fixture";
 import { applyRun, planForRun } from "@/lib/import/apply";
 import { addedChoice, NEW_FIELD, readColumnMap } from "@/lib/import/plan";
@@ -78,6 +79,12 @@ describe.skipIf(!url)("added fields and documents", () => {
     expect((await db.customField.findFirstOrThrow()).options).toEqual(["VPN with MFA", "Own password"]);
     const view = await db.savedView.findFirstOrThrow();
     expect([new URLSearchParams(view.query).getAll("f"), view.pinned]).toEqual([["x.sign_in~is~VPN%20with%20MFA"], true]);
+
+    // Undone: the old answer is back on the app, on the list and in the question.
+    await undoRun(db, (await db.changeSet.findFirstOrThrow({ orderBy: { appliedAt: "desc" } })).id);
+    expect(await values("sign_in")).toEqual({ EXD: "VPN w MFA", PAY: "VPN with MFA" });
+    expect((await db.customField.findFirstOrThrow()).options).toContain("VPN w MFA");
+    expect((await db.savedView.findFirstOrThrow()).query).toContain("w%2520MFA");
   });
 
   it("hides an archived field without losing its answers", async () => {

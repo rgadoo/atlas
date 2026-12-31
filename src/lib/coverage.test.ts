@@ -32,7 +32,13 @@ describe("support band per app", () => {
 
   it("counts long security-only support as supported, not as ending soon", () => {
     // SQL Server 2019: mainstream support ended 2025, security fixes until 2030.
-    expect(band(tech("SQL Server 2019", "2025-02-28", "2030-01-08"))).toEqual({ band: "ok", detail: null, date: null });
+    expect(band(tech("SQL Server 2019", "2025-02-28", "2030-01-08"))).toEqual({ band: "ok", detail: null, date: d("2030-01-08") });
+  });
+
+  it("isn't called supported while one part still needs confirming with its vendor", () => {
+    expect(band(tech("PostgreSQL 17", "2029-11-08", null), tech("Oracle 19c", null, null))).toEqual({ band: "unknown", detail: null, date: d("2029-11-08") });
+    // A cloud service with a note has nothing to confirm.
+    expect(band(tech("PostgreSQL 17", "2029-11-08", null), tech("AWS", null, null, { supportNote: "Cloud service" })).band).toBe("ok");
   });
 
   it("names the soonest cliff when several parts are ending", () => {

@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
@@ -12,6 +13,8 @@ import { Empty, PageHeader } from "@/components/ui";
 
 const WHOLE = "none";
 const SHOWN = 300;
+
+export const generateMetadata = pageTitle("Documents");
 
 /** Everything written down: notes, repository evaluations, decisions, for one app or the whole portfolio. */
 export default async function DocumentsPage({ searchParams }: PageProps<"/documents">) {
@@ -40,7 +43,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const n = (k: DocKind) => kinds.find((x) => x.kind === k)?._count._all ?? 0;
   const [added, replaced, same] = [sp.added, sp.replaced, sp.same].map((x) => Number(firstParam(x)) || 0) as [number, number, number];
   return (
-    <div className="max-w-[1100px]">
+    <div>
       <PageHeader eyebrow="Library" title="Documents" sub={`Notes, repository evaluations and decisions, about one ${v.application.toLowerCase()} or all of them.`} right={<AdminEditLink href="/documents/new" label="+ Add a document" />} />
       {added + replaced + same > 0 && (
         <p role="status" className="mb-5 rounded-[10px] border border-ok-line bg-ok-bg px-4 py-3 text-[14px] text-ok-ink">

@@ -4,6 +4,7 @@
  * A widget never turns missing data into a risk.
  */
 import type { AppSummary } from "@/lib/portfolio";
+import { pair } from "@/lib/contacts";
 import { lastSupportDay, supportStatus } from "@/lib/scoring";
 import type { AppRow, SupportBand } from "@/lib/rows";
 
@@ -12,7 +13,7 @@ export { SUPPORT_BAND, SUPPORT_ORDER, byAttention, type AppRow, type SupportBand
 /** The health score takes over colouring once this many apps have one. */
 export const SCORE_READY = 3;
 
-const NAMED_ROLES = ["business_owner", "dev_manager", "principal_architect"];
+const NAMED_ROLES = ["business_owner", "dev_manager", "support", "principal_architect"];
 
 export interface Coverage {
   apps: number;
@@ -53,27 +54,35 @@ export function coverage(apps: AppSummary[]): Coverage {
 // ───────────────────────────── Support status per app ─────────────────────────────
 
 /**
- * The app's worst support status across its current stack; "unknown" when no part has an end date.
+ * The app's worst support status across its current stack, and the date that decides it: when support ended,
+ * or the next day some part loses it. "unknown" when no part has an end date, or when some part still needs
+ * confirming with its vendor: one supported part doesn't make the whole app supported.
  * "soon" means patches stop within the cliff window. A part that only gets security fixes, but gets
  * them for longer than that, is still patched, so it counts as supported.
  */
 export function appSupport(app: Pick<AppSummary, "stack">, today: Date): { band: SupportBand; detail: string | null; date: Date | null } {
   let soon: { name: string; date: Date } | null = null;
+  let next: Date | null = null;
   let ok = false;
+  let unconfirmed = false;
   for (const s of app.stack.filter((x) => x.status === "current")) {
     const st = supportStatus(s, today);
     const last = lastSupportDay(s);
     if (st === "ended") return { band: "ended", detail: s.name, date: last };
     if (st === "cliff" && last && (!soon || last < soon.date)) soon = { name: s.name, date: last };
-    if (st === "full" || st === "security_only") ok = true;
+    if (st === "unknown") unconfirmed = true;
+    if (st === "full" || st === "security_only") {
+      ok = true;
+      if (last && (!next || last < next)) next = last;
+    }
   }
   if (soon) return { band: "soon", detail: soon.name, date: soon.date };
-  return { band: ok ? "ok" : "unknown", detail: null, date: null };
+  return { band: ok && !unconfirmed ? "ok" : "unknown", detail: null, date: next };
 }
 
 // ───────────────────────────── List rows ─────────────────────────────
 
-const firstNamed = (app: AppSummary, role: string) => app.people.find((p) => p.role === role && !p.open)?.name ?? null;
+const firstNamed = (app: AppSummary, role: string) => ((p) => (p && !p.open ? p.name : null))(pair(app.people, role).main);
 
 export function appRow(app: AppSummary, today: Date): AppRow {
   const sup = appSupport(app, today);
@@ -85,6 +94,7 @@ export function appRow(app: AppSummary, today: Date): AppRow {
     lifecycle: app.lifecycle,
     manager: firstNamed(app, "dev_manager"),
     owner: firstNamed(app, "business_owner"),
+    supporter: firstNamed(app, "support"),
     stack: app.stack
       .filter((s) => s.status === "current")
       .map((s) => s.name)

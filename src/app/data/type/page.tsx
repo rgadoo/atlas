@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
@@ -16,6 +17,8 @@ import { Empty } from "@/components/ui";
 import { AnswerGrid } from "./answer-grid";
 
 type Fact = { key: string; label: string; help: string; group: string; type: FieldType; required?: boolean; choices: { value: string; label: string }[] | null; read: (a: AppSummary) => { value: string; note?: string } };
+
+export const generateMetadata = pageTitle("Type it in");
 
 /** One fact for every app in one list. Without ?field it shows every fact and how complete it is. */
 export default async function TypePage({ searchParams }: PageProps<"/data/type">) {
@@ -57,7 +60,7 @@ export default async function TypePage({ searchParams }: PageProps<"/data/type">
 
   if (!fact)
     return (
-      <div className="max-w-[1100px]">
+      <div>
         <FormHeader
           in={{ href: "/data", label: "Add data" }}
           title="What do you want to fill in?"
@@ -93,7 +96,7 @@ export default async function TypePage({ searchParams }: PageProps<"/data/type">
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((a) => ({ id: a.id, code: a.code, name: a.name, ...fact.read(a) }));
   return (
-    <div className="max-w-[1100px]">
+    <div>
       <FormHeader in={{ href: "/data/type", label: "All facts" }} title={fact.label} sub={fact.help || `One answer per ${lower(v.application)}. Leave a box empty if it isn’t known.`} />
       <FilterBar
         params={Object.fromEntries(query)}

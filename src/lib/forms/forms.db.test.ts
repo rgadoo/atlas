@@ -7,7 +7,8 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { assertEdgeDatabase } from "../../../scripts/edge-fixture";
 import { saveApp, saveRoles, saveStack } from "./apps";
-import { closePosition, deleteArea, deletePerson, deleteTechnology, fillPosition, saveArea, saveIntegration, savePerson, saveTechnology } from "./catalog";
+import { undoRun } from "@/lib/import/undo";
+import { closePosition, deleteArea, deletePerson, deleteTechnology, fillPosition, renamePosition, saveArea, saveIntegration, savePerson, saveTechnology } from "./catalog";
 
 const url = process.env.EDGE_DATABASE_URL;
 
@@ -55,8 +56,8 @@ describe.skipIf(!url)("admin forms", () => {
 
   it("saves only what changed, and refuses a code another app uses (any case)", async () => {
     const id = await newApp();
-    await newApp("GLE", "Grants Ledger");
-    expect(await saveApp(db, id, { code: "gle", name: "Expense Desk", areaId: fin })).toEqual({ error: "Grants Ledger already uses the code gle." });
+    await newApp("GLE", "Gift Ledger");
+    expect(await saveApp(db, id, { code: "gle", name: "Expense Desk", areaId: fin })).toEqual({ error: "Gift Ledger already uses the code gle." });
     await db.change.deleteMany();
     ok(await saveApp(db, id, { code: "EXD", name: "Expense Desk", areaId: ops, tier: "2", lifecycle: "retiring", sourcing: "in_house" }));
     expect(await history(id)).toEqual([
@@ -72,7 +73,7 @@ describe.skipIf(!url)("admin forms", () => {
     expect(await saveApp(db, null, { code: "", name: "X", areaId: fin })).toEqual({ error: "Code can't be empty." });
     expect(await saveApp(db, null, { code: "A B", name: "X", areaId: fin })).toMatchObject({ error: expect.stringContaining("Code:") });
     expect(await saveApp(db, null, { code: "AB", name: "X", areaId: "nope" })).toEqual({ error: "Pick a business area." });
-    expect(await saveApp(db, null, { code: "AB", name: "X", areaId: fin, tier: "9" })).toEqual({ error: "Tier is 1 to 5, or not set." });
+    expect(await saveApp(db, null, { code: "AB", name: "X", areaId: fin, tier: "9" })).toEqual({ error: "Importance is 1 to 5, or not set." });
   });
 
   it("archives and brings back an app", async () => {
@@ -114,7 +115,7 @@ describe.skipIf(!url)("admin forms", () => {
 
   it("fills an open position: the person takes its place on every app", async () => {
     const a = await newApp();
-    const b = await newApp("GLE", "Grants Ledger");
+    const b = await newApp("GLE", "Gift Ledger");
     const ana = ok(await savePerson(db, null, { fullName: "Ana Lee" })).id;
     ok(await saveRoles(db, a, [{ role: "dba", newPosition: "DBA" }]));
     const pos = await db.position.findFirstOrThrow();
@@ -126,6 +127,15 @@ describe.skipIf(!url)("admin forms", () => {
       ["GLE", "Ana Lee", null],
     ]);
     expect((await db.position.findUniqueOrThrow({ where: { id: pos.id } })).status).toBe("filled");
+
+    const lastUndo = async () => (await db.changeSet.findFirstOrThrow({ orderBy: { appliedAt: "desc" } })).id;
+    await undoRun(db, await lastUndo());
+    expect(await db.position.findUniqueOrThrow({ where: { id: pos.id } })).toMatchObject({ status: "open", filledByPersonId: null });
+    expect(await db.assignment.count({ where: { positionId: pos.id } })).toBe(2);
+    ok(await renamePosition(db, pos.id, { title: "Senior DBA" }));
+    await undoRun(db, await lastUndo());
+    expect((await db.position.findUniqueOrThrow({ where: { id: pos.id } })).title).toBe("DBA");
+    ok(await fillPosition(db, pos.id, ana));
   });
 
   it("closing a position takes it off every app", async () => {
@@ -143,6 +153,8 @@ describe.skipIf(!url)("admin forms", () => {
     ok(await savePerson(db, ana, { fullName: "Ana Lee-Park", team: "platform" }));
     expect(await db.team.count()).toBe(1);
     expect(await history(id)).toEqual(expect.arrayContaining([["role.business_owner", ["Ana Lee (primary)"], ["Ana Lee-Park (primary)"]]]));
+    // Neither a new app nor a renamed person has anything on the app to put back, so no undo is offered.
+    expect((await db.changeSet.findMany({ orderBy: { appliedAt: "asc" } })).map((s) => s.undo !== null)).toEqual([false, true, false]);
     expect(await deletePerson(db, ana)).toMatchObject({ error: expect.stringContaining("still on an app") });
     expect(await savePerson(db, null, { fullName: "X", email: "not-an-email" })).toEqual({ error: "That email address doesn't look right." });
   });
@@ -167,8 +179,8 @@ describe.skipIf(!url)("admin forms", () => {
 
   it("renames, orders and removes business areas", async () => {
     const id = await newApp();
-    ok(await saveArea(db, fin, { name: "Finance & Grants", code: "FIN", color: "#112233" }));
-    expect(await history(id)).toEqual(expect.arrayContaining([["business_area", "Finance", "Finance & Grants"]]));
+    ok(await saveArea(db, fin, { name: "Finance & Planning", code: "FIN", color: "#112233" }));
+    expect(await history(id)).toEqual(expect.arrayContaining([["business_area", "Finance", "Finance & Planning"]]));
     const hr = ok(await saveArea(db, null, { name: "People", code: "HR" })).id;
     expect((await db.businessArea.findUniqueOrThrow({ where: { id: hr } })).sortOrder).toBe(1);
     expect(await saveArea(db, null, { name: "people", code: "PPL" })).toEqual({ error: "There is already an area called people." });

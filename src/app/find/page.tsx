@@ -1,15 +1,19 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { isAdmin } from "@/lib/admin";
-import { getFacts, getSavedViews, getToday, getVocab } from "@/lib/data";
+import { getFacts, getSavedViews, getThings, getToday, getVocab } from "@/lib/data";
 import { prisma } from "@/lib/db";
 import { hasText } from "@/lib/same-text";
 import { appHref, fullDate } from "@/lib/format";
 import { DOC_KIND_LABEL } from "@/lib/documents";
 import { STARTERS } from "@/lib/facts/fields";
-import { ask, choices, describe, fromQuery, showFact, toQuery, type FactField, type FactRow, type Question } from "@/lib/facts/query";
+import { suggest } from "@/lib/suggest";
+import { ask, choices, describe, fromQuery, showFact, toQuery, unanswered, whyMatched, type FactField, type FactRow, type Question } from "@/lib/facts/query";
 import { lower } from "@/lib/vocab";
 import { Empty, Panel } from "@/components/ui";
 import { Builder, TakeAway } from "./builder";
+
+export const generateMetadata = pageTitle("Find and report");
 
 /** Ask anything of everything Atlas knows: filter, choose columns, group, save, export. */
 export default async function FindPage({ searchParams }: PageProps<"/find">) {
@@ -20,6 +24,10 @@ export default async function FindPage({ searchParams }: PageProps<"/find">) {
   const same = (q: string) => toQuery(fromQuery(new URLSearchParams(q), fields).question) === query;
   const view = query ? (saved.find((s) => same(s.query)) ?? null) : null;
   const known = view ?? (query ? STARTERS.find((s) => same(s.query)) : undefined);
+  // A ready-made question narrowed further keeps its name, with what was added.
+  const base = known || !query ? null : ([...saved, ...STARTERS]
+    .map((s) => ({ name: s.name, q: fromQuery(new URLSearchParams(s.query), fields).question }))
+    .find(({ q }) => q.columns.join() === x.columns.join() && q.group === x.group && x.filters.length > q.filters.length && q.filters.every((f) => x.filters.some((g) => JSON.stringify(f) === JSON.stringify(g)))) ?? null);
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const columns = x.columns.map((c) => byKey.get(c)!);
   const docs = x.q
@@ -31,13 +39,16 @@ export default async function FindPage({ searchParams }: PageProps<"/find">) {
       })
     : [];
 
+  // People and technologies have pages of their own: looking for one should lead there, not to a list of apps.
+  const direct = x.q ? suggest(await getThings(), x.q, 6).filter((t) => t.kind === "person" || t.kind === "technology") : [];
+
   return (
     <div>
       <div className="mb-5">
-        <h1 className="text-[28px] leading-tight sm:text-[34px] font-semibold tracking-tight">{known?.name ?? "Find and report"}</h1>
-        <p className="mt-1 text-[15px] text-mute print:hidden">{known?.description || `Ask anything about your ${lower(v.applications)}, then save, share or download the answer.`}</p>
+        <h1 className="text-[28px] leading-tight sm:text-[34px] font-semibold tracking-tight">{known?.name ?? base?.name ?? "Find and report"}</h1>
+        <p className="mt-1 text-[15px] text-mute print:hidden">{known?.description || (base && x.filters.filter((f) => !base.q.filters.some((g) => JSON.stringify(f) === JSON.stringify(g))).map((f) => describe(f, byKey.get(f.field)!)).join(", ")) || `Ask anything about your ${lower(v.applications)}, then save, share or download the answer.`}</p>
         <p className="mt-1 hidden text-[13px] print:block">
-          {[...x.filters.map((f) => describe(f, byKey.get(f.field)!)), x.q && `contains “${x.q}”`].filter(Boolean).join("; ") || "Every application"}. {fullDate(today)}.
+          {known?.description || [...x.filters.map((f) => describe(f, byKey.get(f.field)!)), x.q && `contains “${x.q}”`].filter(Boolean).join("; ") || "Every application"}. {fullDate(today)}.
         </p>
       </div>
 
@@ -54,12 +65,27 @@ export default async function FindPage({ searchParams }: PageProps<"/find">) {
       ) : (
         <>
           <Builder query={query} fields={fields} choices={choices(rows, fields, x)} view={view && { id: view.id, name: view.name, description: view.description, pinned: view.pinned }} admin={admin} />
+          {direct.length > 0 && (
+            <div className="mb-5 flex flex-wrap items-center gap-2 text-[14px] print:hidden">
+              <span className="text-mute">Go to</span>
+              {direct.map((t) => (
+                <Link key={t.href} href={t.href} className="chip px-3 py-1.5 text-[13.5px] hover:border-faint">
+                  <b className="font-semibold text-ink">{t.name}</b> {t.kind === "person" ? t.sub || "person" : "technology"}
+                </Link>
+              ))}
+            </div>
+          )}
           {!query && <Ready saved={saved} fields={fields} rows={rows} />}
 
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <p className="text-[14px]" role="status">
               <b className="font-semibold">{answer.rows.length}</b> of {rows.length} {lower(v.applications)}
               {answer.groups && ` in ${answer.groups.length} group${answer.groups.length === 1 ? "" : "s"} by ${lower(byKey.get(x.group!)!.label)}`}
+              {unanswered(rows, fields, x).map((u) => (
+                <span key={u.field.key} className="text-mute">
+                  . <Link href={`/find?${toQuery(u.question)}`} className="link">{u.count} more</Link> where {lower(u.field.label)} is not known
+                </span>
+              ))}
             </p>
             {answer.rows.length > 0 && <TakeAway query={query} />}
           </div>
@@ -73,6 +99,7 @@ export default async function FindPage({ searchParams }: PageProps<"/find">) {
                 columns={columns}
                 x={x}
                 appLabel={v.application}
+                why={x.q ? (r) => whyMatched(r, x.q, fields) : undefined}
               />
             </>
           )}
@@ -147,7 +174,7 @@ function Bars({ groups, field, x }: { groups: { value: string; rows: FactRow[] }
 }
 
 /** One table even when grouped, so every group's columns line up. */
-function Table({ sections, columns, x, appLabel }: { sections: { title: string | null; rows: FactRow[] }[]; columns: FactField[]; x: Question; appLabel: string }) {
+function Table({ sections, columns, x, appLabel, why }: { why?: (r: FactRow) => string | null; sections: { title: string | null; rows: FactRow[] }[]; columns: FactField[]; x: Question; appLabel: string }) {
   const head = "border-b border-line bg-panel-2 px-3 py-2.5 text-left text-[13px] font-medium whitespace-nowrap text-mute";
   const sortLink = (key: string | null, label: string) => {
     const on = x.sort === key;
@@ -181,9 +208,10 @@ function Table({ sections, columns, x, appLabel }: { sections: { title: string |
             </tr>
           )}
           {s.rows.map((r) => (
-            <tr key={r.id} className="group">
+            <tr key={r.id} data-href={appHref(r.code)} className="group cursor-pointer">
               <th scope="row" className="sticky left-0 z-10 max-w-[260px] min-w-[180px] border-b border-line bg-panel py-2.5 pr-3 pl-4 text-left align-top font-medium group-hover:bg-raise">
                 <Link href={appHref(r.code)} className="hover:text-accent-ink">{r.name}</Link>
+                {why?.(r) && <span className="mt-0.5 block text-[12.5px] font-normal text-mute">{why(r)}</span>}
               </th>
               {columns.map((c) => (
                 <td key={c.key} className="max-w-[320px] min-w-[90px] border-b border-line px-3 py-2.5 align-top text-ink-2 group-hover:bg-raise">

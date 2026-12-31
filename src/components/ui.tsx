@@ -1,27 +1,5 @@
 import type { ReactNode } from "react";
-import type { Band } from "@/lib/scoring";
-import { BAND, avatarColor, repoUrl } from "@/lib/format";
-import type { Flag } from "@/lib/scoring";
-
-export function ScoreRing({ score, band, size = 40, label = false }: { score: number | null; band: Band; size?: number; label?: boolean }) {
-  const stroke = size >= 80 ? 7 : 3.5;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const pct = score === null ? 0 : Math.min(1, Math.max(0, score / 100));
-  const color = BAND[band].color;
-  return (
-    <div className="relative flex-none" style={{ width: size, height: size }} title={`Score ${score ?? "not assessed"}`} role="img" aria-label={score === null ? "Not assessed" : `Score ${score} of 100, ${BAND[band].label}`}>
-      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-track)" strokeWidth={stroke} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${c * pct} ${c}`} />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className={size >= 80 ? "text-[28px] leading-none font-semibold" : "text-xs font-semibold"}>{score ?? "–"}</span>
-        {label && <span className="mt-1 text-[10px] font-medium tracking-wider uppercase" style={{ color }}>{BAND[band].label}</span>}
-      </div>
-    </div>
-  );
-}
+import { avatarColor, repoUrl } from "@/lib/format";
 
 export function Avatar({ name, initials, open = false, size = 26 }: { name: string; initials: string; open?: boolean; size?: number }) {
   if (open)
@@ -41,18 +19,6 @@ export function Avatar({ name, initials, open = false, size = 26 }: { name: stri
   );
 }
 
-export function AvatarStack({ people }: { people: { key?: string; name: string; initials: string }[] }) {
-  return (
-    <div className="flex pl-1.5">
-      {people.slice(0, 4).map((p, i) => (
-        <span key={p.key ?? `${i}-${p.name}`} className="-ml-1.5 rounded-full border-2 border-panel">
-          <Avatar name={p.name} initials={p.initials} />
-        </span>
-      ))}
-    </div>
-  );
-}
-
 export function Sparkline({ values, width = 84, height = 22, color = "var(--color-active)" }: { values: number[]; width?: number; height?: number; color?: string }) {
   if (values.length < 2) return <svg width={width} height={height}><line x1="0" x2={width} y1={height - 2} y2={height - 2} stroke="var(--color-na)" /></svg>;
   const max = Math.max(1, ...values);
@@ -62,11 +28,6 @@ export function Sparkline({ values, width = 84, height = 22, color = "var(--colo
       <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
-}
-
-export function FlagChip({ flag }: { flag: Flag }) {
-  const cls = flag.tone === "risk" ? "chip chip-risk" : flag.tone === "warn" ? "chip chip-warn" : "chip";
-  return <span className={cls}>{flag.label}</span>;
 }
 
 export function Panel({ title, sub, action, children, className = "" }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {

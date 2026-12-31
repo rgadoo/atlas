@@ -22,7 +22,7 @@ export function FactsForm({ appId, groups, back }: { appId: string; back: string
               {g.fields.map((f) => (
                 <div key={f.key} className={f.type === "long_text" ? "sm:col-span-2" : ""}>
                   <Field label={f.label}>
-                    <Box f={f} />
+                    <FactBox name={`x.${f.key}`} f={f} />
                   </Field>
                   {f.help && <p className="mt-1 text-[12.5px] text-faint">{f.help}</p>}
                 </div>
@@ -36,18 +36,18 @@ export function FactsForm({ appId, groups, back }: { appId: string; back: string
   );
 }
 
-function Box({ f }: { f: FactInput }) {
-  const name = `x.${f.key}`;
+/** The right box for an added field's type. */
+export function FactBox({ name, label, f }: { name: string; label?: string; f: Pick<FactInput, "type" | "options" | "value"> }) {
   if (f.type === "choice" || f.type === "yes_no")
     return (
-      <select name={name} defaultValue={f.value} className={INPUT}>
+      <select name={name} aria-label={label} defaultValue={f.value} className={INPUT}>
         <option value="">Not known</option>
         {(f.type === "yes_no" ? ["Yes", "No"] : f.options).map((o) => <option key={o} value={o}>{o}</option>)}
         <option value={NOT_APPLICABLE}>{NOT_APPLICABLE}</option>
       </select>
     );
-  if (f.type === "long_text") return <textarea name={name} rows={3} maxLength={5000} defaultValue={f.value} className={`${INPUT} resize-y leading-relaxed`} />;
+  if (f.type === "long_text") return <textarea name={name} aria-label={label} rows={3} maxLength={5000} defaultValue={f.value} className={`${INPUT} resize-y leading-relaxed`} />;
   // Numbers and dates stay text boxes when the stored answer is "Doesn't apply", which those boxes can't show.
   const plain = f.value === NOT_APPLICABLE;
-  return <input name={name} type={!plain && f.type === "date" ? "date" : "text"} inputMode={f.type === "number" ? "decimal" : undefined} maxLength={f.type === "link" ? 1000 : 300} defaultValue={f.value} autoComplete="off" className={INPUT} />;
+  return <input name={name} aria-label={label} type={!plain && f.type === "date" ? "date" : "text"} inputMode={f.type === "number" ? "decimal" : undefined} maxLength={f.type === "link" ? 1000 : 300} defaultValue={f.value} autoComplete="off" className={INPUT} />;
 }

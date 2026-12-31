@@ -25,6 +25,9 @@ const nextConfig: NextConfig = {
     { source: "/sources", destination: "/data", permanent: false },
     { source: "/admin/applications", destination: "/applications", permanent: false },
     { source: "/admin/applications/new", destination: "/applications/new", permanent: false },
+    { source: "/applications/:code/integrations", destination: "/applications/:code/technology#connections", permanent: false },
+    { source: "/applications/:code/notes", destination: "/applications/:code/pulse#history", permanent: false },
+    { source: "/applications/:code/history", destination: "/applications/:code/pulse#history", permanent: false },
     ...["people", "technology", "integrations"].flatMap((s) => [
       { source: `/admin/${s}`, destination: `/${s}`, permanent: false },
       { source: `/admin/${s}/new`, destination: `/${s}/new`, permanent: false },

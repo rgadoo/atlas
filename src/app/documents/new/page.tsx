@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import { Fresh } from "@/components/fresh";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/admin";
@@ -12,6 +13,8 @@ import { Panel } from "@/components/ui";
 import { DocumentForm } from "../document-form";
 import { UploadFiles } from "./upload-files";
 
+export const generateMetadata = pageTitle("Add a document");
+
 /** Paste a note, or drop in files that already exist. */
 export default async function AddDocumentPage({ searchParams }: PageProps<"/documents/new">) {
   await connection();
@@ -20,7 +23,7 @@ export default async function AddDocumentPage({ searchParams }: PageProps<"/docu
   const [apps, now] = await Promise.all([prisma.application.findMany({ where: { archivedAt: null }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" } }), getToday()]);
   const today = dayValue(calendarDay(now));
   const about = apps.find((a) => a.code === code);
-  const back = about ? appHref(about.code, "/notes") : "/documents";
+  const back = about ? appHref(about.code) : "/documents";
   return (
     <div>
       <FormHeader in={{ href: back, label: about?.name ?? "Documents" }} title="Add a document" sub="Everyone who can open Atlas can read these, so leave out passwords and personal details." />
@@ -29,7 +32,7 @@ export default async function AddDocumentPage({ searchParams }: PageProps<"/docu
           <Fresh><DocumentForm apps={apps} today={today} appId={about?.id} back={back} /></Fresh>
         </Panel>
         <Panel title="Or upload files">
-          <Fresh><UploadFiles apps={apps} today={today} /></Fresh>
+          <Fresh><UploadFiles apps={apps} today={today} about={about?.id} back={back} /></Fresh>
         </Panel>
       </div>
     </div>

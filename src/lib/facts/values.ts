@@ -28,12 +28,42 @@ const iso = (y: number, m: number, d: number) => {
   const t = new Date(Date.UTC(y, m - 1, d));
   return y >= 1990 && y <= 2100 && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null;
 };
-/** "2026-12-31", "2026-12-31T00:00…" or "12/31/2026" → "2026-12-31"; null if it isn't a date. */
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const year = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y));
+const month = (m: string) => MONTHS.indexOf(m.slice(0, 3).toLowerCase()) + 1;
+/** "03/04/2019", "3.4.19" or "03-04-2019" in its parts, before deciding which is the month. */
+const slashed = (s: string) => {
+  const m = s.trim().match(/^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/);
+  return m && { first: +m[1]!, second: +m[3]!, year: year(m[4]!) };
+};
+export type DateOrder = "mdy" | "dmy";
+/**
+ * Which way round a column writes its dates. One date that can only be read one way ("31/12/2023") settles the
+ * whole column. `unclear` is a date that reads two ways, `sure` is false when nothing in the column settles it.
+ */
+export function dateOrder(cells: readonly string[]): { order: DateOrder; sure: boolean; unclear: string | null } {
+  const all = cells.flatMap((c) => slashed(c) ?? []);
+  const day = all.filter((d) => d.first > 12 && d.second <= 12).length;
+  const mon = all.filter((d) => d.second > 12 && d.first <= 12).length;
+  const unclear = cells.find((c) => ((d) => d && d.first <= 12 && d.second <= 12 && d.first !== d.second)(slashed(c))) ?? null;
+  return { order: day > mon ? "dmy" : "mdy", sure: (day > 0) !== (mon > 0), unclear: unclear?.trim() ?? null };
+}
+/** A cell of a date column, read the way the column writes them. */
+export function inOrder(cell: string, order: DateOrder): string {
+  const d = slashed(cell);
+  return (d && d.first <= 12 && d.second <= 12 && (order === "dmy" ? iso(d.year, d.second, d.first) : iso(d.year, d.first, d.second))) || cell;
+}
+
+/** "2026-12-31", "12/31/2026", "12/31/26", "31-Dec-2026" or "Dec 31, 2026" → "2026-12-31"; null if it isn't a date. */
 export function parseDate(s: string): string | null {
   const a = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/);
   if (a) return iso(+a[1]!, +a[2]!, +a[3]!);
-  const b = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  return b ? iso(+b[3]!, +b[1]!, +b[2]!) : null;
+  const b = slashed(s);
+  if (b) return b.first > 12 ? iso(b.year, b.second, b.first) : iso(b.year, b.first, b.second);
+  const c = s.match(/^(\d{1,2})[- ]([a-z]{3,9})\.?[- ,]+(\d{4}|\d{2})$/i);
+  if (c) return iso(year(c[3]!), month(c[2]!), +c[1]!);
+  const d = s.match(/^([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/i);
+  return d ? iso(+d[3]!, month(d[1]!), +d[2]!) : null;
 }
 
 export const isWebLink = (s: string) => {
@@ -69,6 +99,8 @@ export function parseValue(type: FieldType, options: readonly string[], raw: str
     case "choice": {
       const known = options.find((o) => o.toLowerCase() === s.toLowerCase());
       if (known) return { value: known };
+      const plain = yesNo(s);
+      if (options.includes(plain)) return { value: plain };
       return s.length > 80 ? { error: "An answer on a list can be 80 characters at most" } : { value: s, newOption: s };
     }
     case "text":
@@ -77,6 +109,9 @@ export function parseValue(type: FieldType, options: readonly string[], raw: str
       return s.length > 5000 ? { error: "Too long (5,000 characters at most)" } : { value: s };
   }
 }
+
+/** "Y", "TRUE" and "yes" are one answer when a list holds them beside others. */
+const yesNo = (s: string) => (s !== "x" && s !== "X" && YES.test(s) ? "Yes" : NO.test(s) ? "No" : s);
 
 /** The type a spreadsheet column looks like, and its answers when it is a list. */
 export function guessType(cells: readonly string[]): { type: FieldType; options: string[] } {
@@ -87,7 +122,7 @@ export function guessType(cells: readonly string[]): { type: FieldType; options:
   const code = filled.some((c) => /^-?0\d/.test(c));
   for (const type of ["yes_no", "number", "date", "link"] as const) if (all(type) && !(type === "number" && code)) return { type, options: [] };
   const distinct = new Map<string, string>();
-  for (const c of filled) if (!distinct.has(squeeze(c).toLowerCase())) distinct.set(squeeze(c).toLowerCase(), squeeze(c));
+  for (const c of filled.map((x) => yesNo(squeeze(x)))) if (!distinct.has(c.toLowerCase())) distinct.set(c.toLowerCase(), c);
   const options = [...distinct.values()].sort((a, b) => a.localeCompare(b));
   const longest = Math.max(...filled.map((c) => c.length));
   // A list repeats itself: few answers, short ones, given more than once. Sentences are remarks, even repeated ones.

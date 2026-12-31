@@ -30,6 +30,7 @@ export function Frame({ side, top, children }: { side: ReactNode; top: ReactNode
 
   return (
     <div className="flex min-h-screen">
+      <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-[10px] focus:bg-ink focus:px-4 focus:py-2.5 focus:text-[14px] focus:text-bg">Skip to the page</a>
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden print:hidden" aria-hidden="true" onClick={() => setOpen(false)} />}
       <aside
         id="menu"
@@ -49,7 +50,7 @@ export function Frame({ side, top, children }: { side: ReactNode; top: ReactNode
           </button>
           {top}
         </div>
-        <main>{children}</main>
+        <main id="content" tabIndex={-1} className="outline-none">{children}</main>
       </div>
     </div>
   );

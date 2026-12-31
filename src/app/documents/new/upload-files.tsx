@@ -13,10 +13,11 @@ type Item = { path: string; title: string; body: string; applicationId: string; 
 const MAX_BYTES = 5_000_000;
 
 /** Reads Markdown files in the browser, works out which app each is about, and lets you correct it before saving. */
-export function UploadFiles({ apps, today }: { apps: AppChoice[]; today: string }) {
+export function UploadFiles({ apps, today, about = "", back }: { apps: AppChoice[]; today: string; /** The app this was opened from: a file that names no other is about it. */ about?: string; back: string }) {
   const [items, setItems] = useState<Item[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [skipped, setSkipped] = useState(0);
+  const [empty, setEmpty] = useState<string[]>([]);
   const read = async (list: FileList | null) => {
     const all = [...(list ?? [])];
     if (!all.length) return;
@@ -29,13 +30,14 @@ export function UploadFiles({ apps, today }: { apps: AppChoice[]; today: string 
     const long = files.find((f) => f.size > MAX_DOC_CHARS);
     if (long) return setProblem(`${long.name} is too long for one document. Split it into parts.`);
     setProblem(null);
+    const texts = await Promise.all(files.map(async (f) => ({ f, body: await f.text() })));
+    setEmpty(texts.filter((t) => !t.body.trim()).map((t) => t.f.name));
     setItems(
       await Promise.all(
-        files.map(async (f) => {
-          const body = await f.text();
+        texts.filter((t) => t.body.trim()).map(async ({ f, body }) => {
           const path = f.webkitRelativePath || f.name;
           const hit = matchDocument(path, body, apps);
-          return { path, body, title: docTitle(path, body), applicationId: hit?.app.id ?? "", how: hit?.how ?? null };
+          return { path, body, title: docTitle(path, body), applicationId: hit?.app.id ?? about, how: hit?.how ?? null };
         }),
       ),
     );
@@ -53,13 +55,15 @@ export function UploadFiles({ apps, today }: { apps: AppChoice[]; today: string 
         </Field>
       </div>
       {problem && <p role="alert" className="mt-3 text-[14px] text-critical">{problem}</p>}
-      {!items.length && !problem && (
+      {empty.length > 0 && <p role="status" className="mt-3 text-[14px] text-watch">Left out because there is nothing in {empty.length === 1 ? "it" : "them"}: {empty.join(", ")}.</p>}
+      {!items.length && !problem && !empty.length && (
         <p className="mt-4 text-[14px] leading-relaxed text-mute">
           Atlas matches each file to an app by its file name, title or folder. You check the matches before anything is saved. Adding the same files again later replaces the old copies and keeps them as earlier versions.
         </p>
       )}
       {items.length > 0 && (
         <ActionForm action={saveFilesAction} submit={`Save ${plural(items.length, "document")}`}>
+          {back.startsWith("/applications/") && <input type="hidden" name="back" value={back} />}
           <input type="hidden" name="files" value={JSON.stringify(items.map(({ path, title, body, applicationId }) => ({ path, title, body, applicationId })))} />
           <p role="status" className="mt-5 mb-3 text-[14px]">
             <b className="font-semibold">{matched}</b> of {plural(items.length, "file")} matched to an app. The rest are kept as documents about the whole portfolio.

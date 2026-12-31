@@ -9,6 +9,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { screenChange } from "@/lib/changes";
 import { familyAndVersion } from "@/lib/import/cells";
 import { IntegrationMethod, TechCategory } from "@/generated/prisma/enums";
+import { recordThing } from "@/lib/import/things";
 import { attempt, choice, day, FormError, tags, text, ticked, uuid, type Raw } from "./common";
 
 type Tx = Prisma.TransactionClient;
@@ -28,6 +29,7 @@ export const METHODS = Object.values(IntegrationMethod);
 export const METHOD_LABEL: Record<IntegrationMethod, string> = { rest_api: "REST API", file: "File", sftp: "SFTP", database_link: "DB link", message_queue: "Queue", other: "Other" };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE = /^[\d+()./ x-]*(ext\.? ?\d+)?$/i;
 const AREA_CODE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,11}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 
@@ -54,8 +56,10 @@ export function savePerson(db: Db, id: string | null, raw: Raw) {
       const clash = await db.person.findFirst({ where: { email: sameText(email), ...(existing ? { NOT: { id: existing.id } } : {}) }, select: { fullName: true } });
       if (clash) throw new FormError(`${clash.fullName} already has that email address.`);
     }
+    const phone = text(raw, "phone", "Phone", { max: 40 }) || null;
+    if (phone && (!PHONE.test(phone) || phone.replace(/\D/g, "").length < 4)) throw new FormError("That phone number doesn't look right. Use digits, and “ext” for an extension.");
     const team = text(raw, "team", "Team");
-    const data = { fullName, email, jobTitle: text(raw, "jobTitle", "Job title") || null, aliases: tags(raw, "aliases", "Other names"), isActive: !ticked(raw, "inactive") };
+    const data = { fullName, email, phone, jobTitle: text(raw, "jobTitle", "Job title") || null, aliases: tags(raw, "aliases", "Other names"), isActive: !ticked(raw, "inactive") };
 
     const apps = existing ? await appsOf(db, { assignments: { some: { personId: existing.id } } }) : [];
     const { result } = await screenChange(db, apps, async (tx) => {
@@ -185,8 +189,8 @@ export function saveArea(db: Db, id: string | null, raw: Raw) {
     const others = existing ? { NOT: { id: existing.id } } : {};
     if (await db.businessArea.findFirst({ where: { name: sameText(name), ...others } })) throw new FormError(`There is already an area called ${name}.`);
     if (await db.businessArea.findFirst({ where: { code: sameText(code), ...others } })) throw new FormError(`Another area already uses the code ${code}.`);
-    const color = text(raw, "color", "Colour", { max: 7 }) || "#8B93A1";
-    if (!COLOR.test(color)) throw new FormError("Colour should look like #3B82F6.");
+    const color = text(raw, "color", "Color", { max: 7 }) || "#8B93A1";
+    if (!COLOR.test(color)) throw new FormError("Color should look like #3B82F6.");
     const orderText = text(raw, "sortOrder", "Order", { max: 4 });
     const sortOrder = orderText ? Number(orderText) : existing ? undefined : ((await db.businessArea.aggregate({ _max: { sortOrder: true } }))._max.sortOrder ?? 0) + 1;
     if (sortOrder !== undefined && (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 999)) throw new FormError("Order is a whole number from 0 to 999.");
@@ -237,9 +241,15 @@ async function end(tx: Db | Tx, raw: Raw, side: "from" | "to"): Promise<{ appId:
   throw new FormError(`Pick where it ${side === "from" ? "comes from" : "goes to"}.`);
 }
 
+const ENDS = { fromApplication: { select: { name: true } }, toApplication: { select: { name: true } }, fromExternal: { select: { name: true } }, toExternal: { select: { name: true } } } as const;
+type Flow = Prisma.IntegrationGetPayload<{ include: typeof ENDS }>;
+/** The row itself, without the names looked up beside it. */
+const rowOf = (f: Flow) => Object.fromEntries(Object.entries(f).filter(([k]) => !(k in ENDS)));
+const flowText = (f: Flow) => [`${f.fromApplication?.name ?? f.fromExternal?.name} → ${f.toApplication?.name ?? f.toExternal?.name}`, METHOD_LABEL[f.method], f.frequency, f.dataTags.join(", "), f.description].filter(Boolean).join(" · ");
+
 export function saveIntegration(db: Db, id: string | null, raw: Raw) {
   return attempt(async () => {
-    const existing = id ? await db.integration.findUnique({ where: { id }, select: { id: true, fromApplicationId: true, toApplicationId: true } }) : null;
+    const existing = id ? await db.integration.findUnique({ where: { id }, include: ENDS }) : null;
     if (id && !existing) throw new FormError("This integration was removed.");
     const method = choice(raw, "method", "Method", METHODS);
     const frequency = text(raw, "frequency", "How often", { max: 60 });
@@ -263,6 +273,8 @@ export function saveIntegration(db: Db, id: string | null, raw: Raw) {
         ownerTeamId: await teamId(tx, team),
       };
       const saved = existing ? await tx.integration.update({ where: { id: existing.id }, data }) : await tx.integration.create({ data });
+      const after = await tx.integration.findUniqueOrThrow({ where: { id: saved.id }, include: ENDS });
+      await recordThing(tx, { kind: "integration", id: saved.id, label: `${from.label} → ${to.label}`, field: "integration", apps: [existing?.fromApplicationId, existing?.toApplicationId, from.appId, to.appId], was: existing && rowOf(existing), now: rowOf(after), oldText: existing && flowText(existing), newText: flowText(after) });
       const what = `${existing ? "Integration updated" : "Integration added"}: ${from.label} → ${to.label}`;
       const ends = new Set([from.appId, to.appId].filter((x): x is string => !!x));
       for (const applicationId of ends) await tx.activity.create({ data: { applicationId, kind: "edit", summary: what, actor: "Screen edit" } });
@@ -276,11 +288,12 @@ export function saveIntegration(db: Db, id: string | null, raw: Raw) {
 
 export function deleteIntegration(db: Db, id: string) {
   return attempt(async () => {
-    const f = uuid(id) ? await db.integration.findUnique({ where: { id }, include: { fromApplication: true, toApplication: true, fromExternal: true, toExternal: true } }) : null;
+    const f = uuid(id) ? await db.integration.findUnique({ where: { id }, include: ENDS }) : null;
     if (!f) throw new FormError("This integration was already removed.");
     const label = `${f.fromApplication?.name ?? f.fromExternal?.name} → ${f.toApplication?.name ?? f.toExternal?.name}`;
     await db.$transaction(async (tx) => {
       await tx.integration.delete({ where: { id: f.id } });
+      await recordThing(tx, { kind: "integration", id: f.id, label, field: "integration", apps: [f.fromApplicationId, f.toApplicationId], was: rowOf(f), now: null, oldText: flowText(f), newText: null });
       for (const applicationId of new Set([f.fromApplicationId, f.toApplicationId].filter((x): x is string => !!x)))
         await tx.activity.create({ data: { applicationId, kind: "edit", summary: `Integration removed: ${label}`, actor: "Screen edit" } });
     });

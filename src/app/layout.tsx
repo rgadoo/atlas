@@ -9,7 +9,7 @@ import { getVocab } from "@/lib/data";
 export async function generateMetadata(): Promise<Metadata> {
   const v = await getVocab();
   return {
-    title: `${v.siteName} · ${v.tagline}`,
+    title: { default: `${v.siteName} · ${v.tagline}`, template: `%s · ${v.siteName}` },
     description: "A 360° view of the application portfolio: apps, people, technology and live signals.",
   };
 }

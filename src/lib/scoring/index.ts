@@ -116,6 +116,8 @@ export interface SecurityFacts {
 
 export function security(f: SecurityFacts): number | null {
   if (!f.hasData) return null;
+  // No scan and nothing wrong elsewhere is "nobody looked", not a perfect score.
+  if (f.policyPassed === null && !f.veryHighFlaws && !f.highFlaws && !f.criticalDependencyAlerts && !f.secretsExposed) return null;
   let s = 100;
   if (f.policyPassed === false) s -= 30;
   s -= 10 * f.veryHighFlaws;
@@ -132,7 +134,9 @@ export function activity(f: {
 }): number | null {
   if (f.lifecycle !== "active") return null;
   if (f.commits90d === null) return null;
-  return Math.min(100, (f.commits90d / SETTINGS.activeCommitBenchmark) * 100);
+  if (f.commits90d <= 0) return 0;
+  // Few changes can simply mean a stable app: only one nobody touches at all counts against it.
+  return Math.min(100, Math.max(50, (f.commits90d / SETTINGS.activeCommitBenchmark) * 100));
 }
 
 export interface StaffingFacts {
@@ -172,17 +176,27 @@ export interface Factors {
 }
 
 export const FACTOR_LABEL: Record<keyof Factors, string> = {
-  tech: "Tech currency",
+  tech: "Up-to-date technology",
   security: "Security",
-  activity: "Activity",
+  activity: "Code activity",
   staffing: "Staffing",
-  knowledge: "Knowledge",
+  knowledge: "How well it is understood",
+};
+/** What each factor looks at, and why it can be missing. */
+export const FACTOR_HELP: Record<keyof Factors, { about: string; missing: string }> = {
+  tech: { about: "How much of its technology is still kept up by its maker. Parts that only get security fixes count for less than half, outdated parts for nothing", missing: "no technology with support dates is recorded" },
+  security: { about: "Security scans, library alerts and exposed secrets", missing: "no security scan has reported" },
+  activity: { about: "Commits in the last 90 days", missing: "only apps in active development with a linked repository are expected to have commits" },
+  staffing: { about: "Developers, open positions and an architect", missing: "nobody is recorded yet" },
+  knowledge: { about: "The score given at its last review", missing: "it hasn't been reviewed" },
 };
 
 export interface Rating {
   score: number | null;
   band: Band;
   factors: Factors;
+  /** True when something is failing right now, which holds the score below "Good". */
+  held?: boolean;
 }
 
 export function bandFor(score: number): Exclude<Band, "not_assessed"> {
@@ -193,16 +207,19 @@ export function bandFor(score: number): Exclude<Band, "not_assessed"> {
 
 /**
  * Score = average of the factors that have data.
+ * While a build, scan or library alert is failing it can't be "Good", whatever the average says.
  * No assessment (knowledge null) → not assessed; fewer than 3 factors → no score.
  */
-export function rate(factors: Factors): Rating {
+export function rate(factors: Factors, failing = false): Rating {
   if (factors.knowledge === null)
     return { score: null, band: "not_assessed", factors };
   const vals = Object.values(factors).filter((v): v is number => v !== null && Number.isFinite(v));
   if (vals.length < SETTINGS.minFactors)
     return { score: null, band: "not_assessed", factors };
-  const score = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-  return { score, band: bandFor(score), factors };
+  const average = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+  const held = failing && average >= SETTINGS.bands.good;
+  const score = held ? SETTINGS.bands.good - 1 : average;
+  return { score, band: bandFor(score), factors, ...(held && { held }) };
 }
 
 // ───────────────────────────── Activity status ─────────────────────────────
@@ -247,9 +264,9 @@ export function flags(
   for (const s of f.stack.filter((x) => x.status === "current")) {
     const st = supportStatus(s, today);
     if (st === "ended")
-      out.push({ key: `ended:${s.name}`, label: `${s.name} out of support`, tone: "risk" });
+      out.push({ key: `ended:${s.name}`, label: `${s.name} is outdated`, tone: "risk" });
     else if (st === "cliff")
-      out.push({ key: `cliff:${s.name}`, label: `${s.name} support ends soon`, tone: "warn" });
+      out.push({ key: `cliff:${s.name}`, label: `${s.name} outdated soon`, tone: "warn" });
     else if (st === "unknown")
       out.push({ key: `unknown:${s.name}`, label: `${s.name}: confirm vendor support`, tone: "info" });
     if (s.advisory)

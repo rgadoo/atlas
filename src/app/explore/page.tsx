@@ -1,9 +1,14 @@
+import { pageTitle } from "@/lib/title";
 import { getPortfolio, getToday, getVocab } from "@/lib/data";
 import { FACTOR_LABEL, type Factors } from "@/lib/scoring";
 import { appRow, coverage } from "@/lib/coverage";
 import { PageHeader } from "@/components/ui";
 import { firstParam } from "@/lib/format";
+import { StartHere } from "./more";
+import { lower, roleLabel } from "@/lib/vocab";
 import { ExploreView, type ExploreApp } from "./explore-view";
+
+export const generateMetadata = pageTitle("Explore");
 
 export default async function ExplorePage({ searchParams }: PageProps<"/explore">) {
   const sp = await searchParams;
@@ -14,7 +19,7 @@ export default async function ExplorePage({ searchParams }: PageProps<"/explore"
   const data: ExploreApp[] = apps.map((a) => {
     const cur = a.stack.filter((s) => s.status === "current");
     const missing = [
-      a.people.some((p) => !p.open && p.role === "dev_manager") ? null : "dev manager",
+      a.people.some((p) => !p.open && p.role === "dev_manager") ? null : lower(roleLabel(v, "dev_manager")),
       a.hasArchitect ? null : "architect",
       a.developers ? null : "developers",
       cur.length ? null : "tech stack",
@@ -35,12 +40,15 @@ export default async function ExplorePage({ searchParams }: PageProps<"/explore"
   const areaName = areaCode ? (apps.find((a) => a.area.code.toUpperCase() === areaCode)?.area.name ?? null) : null;
   return (
     <div>
-      <PageHeader eyebrow="Explore" title="Explore the portfolio" sub="Every app as a bubble, grouped and coloured by what Atlas knows." />
+      <PageHeader eyebrow="See the whole portfolio" title="Explore" sub="Every app as a bubble, grouped and colored by what Atlas knows." />
       {apps.length === 0 ? (
         <p className="rounded-[14px] border border-dashed border-line-2 p-6 text-[14px] text-mute">No applications yet. Import your inventory to see them here.</p>
       ) : (
-        // key: a new search or area from the URL starts a fresh view instead of keeping old state.
-        <ExploreView key={`${areaName}|${query}`} apps={data} initialArea={areaName} initialQuery={query} scoreReady={cov.scoreReady} hasTeams={apps.some((a) => a.team)} vocab={v} />
+        <div className="flex flex-col gap-7">
+          {/* key: a new search or area from the URL starts a fresh view instead of keeping old state. */}
+          <ExploreView key={`${areaName}|${query}`} apps={data} initialArea={areaName} initialQuery={query} scoreReady={cov.scoreReady} hasTeams={apps.some((a) => a.team)} vocab={v} />
+          <StartHere apps={apps} v={v} />
+        </div>
       )}
     </div>
   );

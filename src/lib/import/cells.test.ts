@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alikeFinder, familyAndVersion, guessCategory, isNone, looksAlike, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey } from "./cells";
+import { alikeFinder, familyAndVersion, guessCategory, isNone, looksAlike, makeCode, nameKey, parseAppName, parseLifecycle, parseTier, splitPeople, splitStack, techKey, appsAlike } from "./cells";
 import { guessColumns, guessField, isField } from "./fields";
 
 describe("column headers", () => {
@@ -48,7 +48,7 @@ describe("app names", () => {
 
 describe("small fields", () => {
   it("reads tiers", () => {
-    expect(["1", "Tier 2", "T3", "4.0", "1 - Critical", "", "NA", "7", "high", "Tier-1", "T-2", "Tier II", "tier iv", "10", "Tier 9"].map(parseTier)).toEqual([1, 2, 3, 4, 1, null, null, "invalid", "invalid", 1, 2, 2, 4, "invalid", "invalid"]);
+    expect(["1", "Tier 2", "T3", "4.0", "1 - Critical", "", "NA", "7", "high", "Tier-1", "T-2", "Tier II", "tier iv", "10", "Tier 9"].map(parseTier)).toEqual([1, 2, 3, 4, 1, null, null, "invalid", 2, 1, 2, 2, 4, "invalid", "invalid"]);
   });
 
   it("reads lifecycles", () => {
@@ -99,6 +99,8 @@ describe("people cells", () => {
     expect(looksAlike(nameKey("Sam"), nameKey("Samir Khan"))).toBe(false);
     expect(looksAlike(nameKey("Sam Ortiz"), nameKey("Dan Ortiz"))).toBe(false);
     expect(looksAlike(nameKey("Ana Lee"), nameKey("Ian Lee"))).toBe(false);
+    expect(looksAlike(nameKey("Toby Wren"), nameKey("Tobias Wren"))).toBe(true);
+    expect(looksAlike(nameKey("Bob Wren"), nameKey("Robert Wren"))).toBe(true);
   });
 });
 
@@ -160,4 +162,12 @@ describe("cells that used to be read wrongly", () => {
     expect(guessColumns(["constructor", "Name"])).toEqual([null, "name"]);
     expect(isField("constructor")).toBe(false);
   });
+});
+
+describe("names of apps that are probably the same", () => {
+  it.each([["Payrol Bridge", "Payroll Bridge"], ["Travel Claims System", "Travel Claims"], ["Order Centre", "Order Center"], ["Order On-line", "Order Online"], ["Record Search", "Records Search"], ["Warehouse Mgr", "Warehouse Manager"], ["Complaint Tracking", "Complaint Tracker"], ["Site Safety", "Site Safety Log"], ["Identity Dir", "Identity Directory"]])("%s / %s", (a, b) => {
+    expect(appsAlike(a, b)).toBe(true);
+    expect(appsAlike(b, a)).toBe(true);
+  });
+  it.each([["Billing Hub", "Order Hub"], ["Billing", "Billing Hub"], ["Order Center", "Order History"], ["Portal 1", "Portal 2"], ["Case Tracker 2019", "Case Tracker 2020"]])("%s and %s differ", (a, b) => expect(appsAlike(a, b)).toBe(false));
 });

@@ -41,7 +41,7 @@ describe.skipIf(!url)("working at the same time", () => {
     );
     fin = (await db.businessArea.create({ data: { name: "Finance", code: "FIN" } })).id;
     a = ok(await saveApp(db, null, { code: "EXD", name: "Expense Desk", areaId: fin, ...DETAILS })).id;
-    b = ok(await saveApp(db, null, { code: "GLE", name: "Grants Ledger", areaId: fin, ...DETAILS })).id;
+    b = ok(await saveApp(db, null, { code: "GLE", name: "Gift Ledger", areaId: fin, ...DETAILS })).id;
   });
 
   it("keeps tiers 4 and 5", async () => {

@@ -26,10 +26,26 @@ export const feedName = (fileName: string) =>
     .slice(0, 80)
     .trim();
 
-/** The source with this file's name, or null. */
+/** A file's name without what people add to a newer copy: a version, a date, "final", "copy". */
+export const copyOf = (name: string) => {
+  let s = name.toLowerCase().trim();
+  for (let was = ""; was !== s; ) {
+    was = s;
+    s = s.replace(/[\s._-]*(\(\d+\)|\b(v|ver|version|rev)\.?\s*\d+(\.\d+)*|\b(copy|final|latest|updated|new|draft)|\b\d{4}[ .-]\d{1,2}([ .-]\d{1,2})?|\b\d{1,2}[ .-]\d{1,2}[ .-]\d{2,4}|\b\d{6,8})$/, "").trim();
+  }
+  return s;
+};
+
+/** The source with this file's name, or the one it is a newer copy of, or null. */
 export async function findFeed(db: Db | Prisma.TransactionClient, fileName: string | null) {
   const name = feedName(fileName ?? "");
-  return name ? db.dataFeed.findFirst({ where: { name: sameText(name) } }) : null;
+  if (!name) return null;
+  const same = await db.dataFeed.findFirst({ where: { name: sameText(name) } });
+  if (same || name === PASTED) return same;
+  // "security-tracker-v2.xlsx", "Security tracker (3).xlsx" and "security tracker 2026-12-01.xlsx" are newer copies of one file.
+  const base = copyOf(name);
+  const alike = base.length >= 4 ? (await db.dataFeed.findMany()).filter((f) => copyOf(f.name) === base) : [];
+  return alike.length === 1 ? alike[0]! : null;
 }
 
 /** The source an applied file belongs to, made on its first import. Rows pasted without a name have none. */

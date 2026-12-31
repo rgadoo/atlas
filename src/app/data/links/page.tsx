@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { connection } from "next/server";
 import { isAdmin } from "@/lib/admin";
@@ -8,6 +9,8 @@ import { Empty } from "@/components/ui";
 import { setLinkStatus } from "./actions";
 
 const LINK_KIND: Record<string, string> = { repository: "Code repository", pipeline: "Build", security_profile: "Security scan", service: "Service", project: "Project", docs: "Documents" };
+
+export const generateMetadata = pageTitle("Links to confirm");
 
 /** Repositories, builds and scans that look like they belong to an app, for a person to confirm. */
 export default async function LinksPage() {

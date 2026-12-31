@@ -5,7 +5,9 @@ import { getShell, getVocab } from "@/lib/data";
 import { EditSwitch } from "./edit-switch";
 import { Frame } from "./frame";
 import { NavItems, NavLinks } from "./nav-links";
+import { LeaveGuard } from "./leave-guard";
 import { Notice } from "./notice";
+import { RowLinks } from "./row-links";
 import { SearchBox } from "./search-box";
 import { ThemeToggle } from "./theme-toggle";
 import { DEFAULT_VOCAB, navLabels } from "@/lib/vocab";
@@ -88,6 +90,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </Frame>
       <Suspense fallback={null}>
         <Notice />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LeaveGuard />
+        <RowLinks />
       </Suspense>
     </>
   );

@@ -67,13 +67,16 @@ export function UploadForm({ sources, chosen }: { sources: { id: string; name: s
           name="file"
           accept=".xlsx,.xlsm,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           className="sr-only"
-          onChange={(e) => setName(e.target.files?.[0]?.name ?? null)}
+          onChange={(e) => {
+            setName(e.target.files?.[0]?.name ?? null);
+            setTooBig(false);
+          }}
         />
         <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-accent-ink" aria-hidden="true">
           <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <div className="mt-3 text-[17px] font-semibold">{name ?? "Drop your spreadsheet here, or click to choose"}</div>
-        <p className="mt-1 text-[13.5px] text-mute">{name ? "Ready to read. You check every change before it’s saved." : ".xlsx or .csv, up to 5 MB. You check every change before it’s saved."}</p>
+        <p className="mt-1 text-[13.5px] text-mute">{name ? problem ? "Choose another file, or fix this one and choose it again." : "Ready to read. You check every change before it’s saved." : ".xlsx or .csv, up to 5 MB. You check every change before it’s saved."}</p>
       </label>
       )}
       {sources.length > 0 && (

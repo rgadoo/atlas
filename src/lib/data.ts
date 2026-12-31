@@ -6,10 +6,13 @@
 import { cache } from "react";
 import { connection } from "next/server";
 import { prisma } from "@/lib/db";
-import { M } from "@/lib/metrics";
-import { loadPortfolio } from "@/lib/portfolio";
+import { loadPortfolio, relinked } from "@/lib/portfolio";
 import { readVocab, type Vocab } from "@/lib/vocab";
-import { factFields, factRow } from "@/lib/facts/fields";
+import { factFields, factRow, STARTERS } from "@/lib/facts/fields";
+import { DOC_KIND_LABEL } from "@/lib/documents";
+import { appHref } from "@/lib/format";
+import type { Thing } from "@/lib/suggest";
+import { calendarDay } from "@/lib/scoring";
 
 /** Integrations whose app ends (if any) are not archived: archived apps have no page to link to. */
 export const LIVE_FLOW = {
@@ -70,7 +73,21 @@ export const getFacts = cache(async () => {
     link(f.toApplicationId, f.fromApplication?.name ?? f.fromExternal?.name);
   }
   const documents = new Map(docs.map((d) => [d.applicationId!, d._count._all]));
-  return { fields: factFields(v, custom), rows: apps.map((a) => factRow(a, { today, connected, documents })) };
+  return { fields: factFields(v, custom), rows: apps.map((a) => factRow(a, { today, v, connected, documents })) };
+});
+
+/** Who works on a day, by person id. Empty when no holiday sheet covers it. */
+export const getWorking = cache(async (iso: string): Promise<Map<string, boolean>> => {
+  await connection();
+  const rows = await prisma.workDay.findMany({ where: { day: new Date(iso) }, select: { personId: true, working: true } });
+  return new Map(rows.map((r) => [r.personId, r.working]));
+});
+
+/** The days a holiday sheet covers, from today on. */
+export const getCoverDays = cache(async (): Promise<Date[]> => {
+  const from = calendarDay(await getToday());
+  const rows = await prisma.workDay.findMany({ where: { day: { gte: from } }, distinct: ["day"], orderBy: { day: "asc" }, select: { day: true }, take: 40 });
+  return rows.map((r) => r.day);
 });
 
 export const getSavedViews = cache(async () => {
@@ -170,12 +187,11 @@ export const getAppDetail = cache(async (code: string) => {
     }),
     prisma.document.findMany({ where: { applicationId: app.id, archivedAt: null }, orderBy: [{ describesOn: "desc" }, { createdAt: "desc" }], omit: { body: true } }),
   ]);
+  const isCurrent = await relinked(prisma, app.id);
   const signals = new Map<string, SignalRow>(
-    latest.map((r) => [r.metric, { metric: r.metric, valueNum: r.value_num, valueText: r.value_text, status: r.status, detail: r.detail, capturedAt: r.captured_at, source: r.kind }]),
+    latest.filter((r) => isCurrent(app.id, r.kind, r.captured_at)).map((r) => [r.metric, { metric: r.metric, valueNum: r.value_num, valueText: r.value_text, status: r.status, detail: r.detail, capturedAt: r.captured_at, source: r.kind }]),
   );
-  // Same rule on every app tab: a failed security policy or a failing build puts a dot on Pulse 360.
-  const pulseAlert = signals.get(M.veracodePolicy)?.status === "risk" || signals.get(M.lastBuild)?.status === "risk";
-  return { app, integrations, notes, documents, signals, links, scoreHistory, pulseAlert };
+  return { app, integrations, notes, documents, signals, links, scoreHistory };
 });
 
 export const getPositions = cache(async () => {
@@ -188,4 +204,21 @@ export const getPositions = cache(async () => {
     },
     orderBy: [{ openedOn: "asc" }, { title: "asc" }],
   });
+});
+
+/** Everything with a page of its own, for the search box. */
+export const getThings = cache(async (): Promise<Thing[]> => {
+  const [apps, people, techs, docs] = await Promise.all([
+    getPortfolio(),
+    prisma.person.findMany({ where: { isActive: true }, select: { id: true, fullName: true, jobTitle: true, aliases: true } }),
+    prisma.technology.findMany({ where: { usedBy: { some: { application: { archivedAt: null } } } }, select: { id: true, name: true, family: true, aliases: true } }),
+    prisma.document.findMany({ where: { archivedAt: null }, select: { id: true, title: true, kind: true, application: { select: { name: true } } } }),
+  ]);
+  return [
+    ...apps.map((a) => ({ kind: "app" as const, name: a.name, sub: a.code, href: appHref(a.code), also: [a.catalogId ?? null, a.refs.repository, a.refs.pipeline].filter((x) => x !== null) })),
+    ...people.map((p) => ({ kind: "person" as const, name: p.fullName, sub: p.jobTitle ?? "", href: `/people/${p.id}`, also: p.aliases })),
+    ...techs.map((t) => ({ kind: "technology" as const, name: t.name, sub: "", href: `/technology/${t.id}`, also: [t.family, ...t.aliases] })),
+    ...docs.map((d) => ({ kind: "document" as const, name: d.title, sub: [DOC_KIND_LABEL[d.kind], d.application?.name].filter(Boolean).join(", "), href: `/documents/${d.id}` })),
+    ...STARTERS.map((s) => ({ kind: "question" as const, name: s.name, sub: "", href: `/find?${s.query}`, also: [s.description] })),
+  ];
 });

@@ -8,7 +8,7 @@ import { formObject, uuid } from "@/lib/forms/common";
 import { deleteTechnology, saveTechnology } from "@/lib/forms/catalog";
 import { backFrom, withNotice } from "@/lib/notice";
 import type { FormState } from "@/components/form-kit";
-import { failed, LOCKED } from "../admin/form-state";
+import { done, failed, LOCKED, stays } from "../admin/form-state";
 
 export async function saveTechnologyAction(s: FormState, fd: FormData): Promise<FormState> {
   if (!(await isAdmin())) return failed(s, LOCKED);
@@ -16,6 +16,7 @@ export async function saveTechnologyAction(s: FormState, fd: FormData): Promise<
   const r = await saveTechnology(prisma, id, formObject(fd));
   if (r.error !== undefined) return failed(s, r.error);
   revalidatePath("/", "layout");
+  if (stays(fd)) return done(s);
   redirect(withNotice(backFrom(fd, `/technology/${r.id}`), id ? "1" : "added"));
 }
 

@@ -1,9 +1,10 @@
 /**
- * Setting an app's repository, build pipeline and security scan by hand (the "Edit links" form).
+ * Setting an app's repository, build pipeline and security scan by hand (Code & tools on an app's page).
  * Kept apart from the server action so tests can run it against a scratch database.
  */
 import type { Db } from "@/lib/db";
 import { screenChange } from "@/lib/changes";
+import { MOVED } from "@/lib/forms/common";
 import { primaryLink, repoName, repoRef } from "@/lib/format";
 
 export const LINK_KINDS = [
@@ -26,11 +27,11 @@ export function shownLinks(links: { linkKind: string; status: string; isPrimary:
 }
 
 /**
- * Saves the form. A box left as it was shown is not touched, whatever it holds, so links that came from
+ * Saves the links given; a kind left out is not touched. A box left as it was shown is not touched, whatever it holds, so links that came from
  * an import or a connector never block saving the others. An empty box unlinks that kind; a new value
  * replaces the old link, which is kept as rejected so connectors don't suggest it again.
  */
-export async function applyLinks(db: Db, appId: string, values: LinkValues): Promise<{ error: string } | { changes: string[] }> {
+export async function applyLinks(db: Db, appId: string, values: Partial<LinkValues>, was: Partial<LinkValues> = {}): Promise<{ error: string } | { changes: string[] }> {
   const app = /^[0-9a-f-]{36}$/i.test(appId) ? await db.application.findUnique({ where: { id: appId }, select: { id: true, archivedAt: true } }) : null;
   if (!app || app.archivedAt) return { error: "This app no longer exists." };
 
@@ -38,8 +39,10 @@ export async function applyLinks(db: Db, appId: string, values: LinkValues): Pro
   // undefined: leave as it is; null: unlink; a string: link to this.
   const wanted: Partial<Record<LinkField, string | null>> = {};
   for (const k of LINK_KINDS) {
-    const raw = (values[k.field] ?? "").trim();
+    if (values[k.field] === undefined) continue;
+    const raw = values[k.field]!.trim();
     if (raw === before[k.field]) continue;
+    if (was[k.field] !== undefined && was[k.field] !== before[k.field]) return { error: MOVED };
     if (raw.length > 200) return { error: `${k.label} is too long (200 characters at most).` };
     if (/[\u0000-\u001f\u007f]/.test(raw)) return { error: `${k.label} has characters that can't be saved.` };
     if (!raw) wanted[k.field] = null;

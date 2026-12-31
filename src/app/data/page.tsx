@@ -1,9 +1,11 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { isAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
-import { getCustomFields, getToday, getVocab } from "@/lib/data";
+import { getCoverDays, getCustomFields, getPortfolio, getToday, getVocab } from "@/lib/data";
+import { gaps } from "@/lib/gaps";
 import { fieldLabel } from "@/lib/changes";
 import { ago, plural } from "@/lib/format";
 import { feedKindLabel, isDue } from "@/lib/forms/feeds";
@@ -17,6 +19,8 @@ const TOOL_KINDS: Record<string, string> = {
   dependabot: "Vulnerable packages, exposed secrets",
   endoflife: "Vendor support dates",
 };
+
+export const generateMetadata = pageTitle("Add data");
 
 /** Everything about getting data in: three ways to add it, and where what is already here came from. */
 export default async function DataPage() {
@@ -32,6 +36,8 @@ export default async function DataPage() {
     prisma.dataSource.findMany({ where: { kind: { notIn: ["manual", "atlas"] } }, orderBy: { name: "asc" } }),
     prisma.sourceLink.groupBy({ by: ["dataSourceId"], where: { status: "linked" }, _count: true }),
   ]);
+  const [apps, days] = await Promise.all([getPortfolio(), getCoverDays()]);
+  const next = gaps(apps, days.length, v).slice(0, 3);
   const filled = await prisma.change.findMany({ where: { changeSet: { feedId: { not: null } } }, distinct: ["field", "changeSetId"], select: { field: true, changeSet: { select: { feedId: true } } } });
   const labels = new Map(fields.map((f) => [f.key, f.label]));
   const fills = new Map<string, Set<string>>();
@@ -40,17 +46,33 @@ export default async function DataPage() {
   const rest = tools.filter((t) => t.status !== "connected");
 
   return (
-    <div className="max-w-[1100px]">
-      <PageHeader eyebrow="Add data" title="How do you have it?" sub={`Pick whichever is easiest. ${admin ? "" : "You’ll be asked for the editing key first."}`} />
+    <div>
+      <PageHeader eyebrow="Keep it current" title="Add data" sub={`How do you have it? Pick whichever is easiest. ${admin ? "" : "You’ll be asked for the editing key first."}`} />
 
       <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-3">
-        <Way href="/import" title="In a spreadsheet" what={`Upload it, or paste the rows. Any sheet with one row per ${lower(v.application)} works, and columns Atlas doesn’t know become new facts.`} cta="Upload or paste" icon={<path d="M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14" />} />
+        <Way href="/import" title="In a spreadsheet" what={`Upload it, or paste the rows: a list of ${lower(v.applications)}, a staff list with phone numbers, or a holiday sheet. Atlas works out which it is.`} cta="Upload or paste" icon={<path d="M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14" />} />
         <Way href="/data/type" title="In my head, or on a call" what={`Pick one fact and type it for every ${lower(v.application)} in one list. It also shows what is still missing.`} cta="Type it in" icon={<path d="M3 5h14v10H3zM6 8h.01M9 8h.01M12 8h.01M15 8h.01M6 12h8" />} />
         <Way href="/documents/new" title="In notes or a document" what="Paste an evaluation or meeting notes, or upload text files. Every word can be searched." cta="Add a document" icon={<path d="M5 2h7l4 4v12H5zM12 2v4h4M8 10h5M8 13h5" />} />
       </div>
       <p className="-mt-4 mb-8 text-[14px] text-mute">
-        Just one {lower(v.application)}? Open <Link href="/applications" className="link">its page</Link> and use its Edit button, or <Link href="/applications/new" className="link">add a new one</Link>.
+        Just one {lower(v.application)}? Open <Link href="/applications" className="link">its page</Link> and click what you want to change, or <Link href="/applications/new" className="link">add a new one</Link>.
       </p>
+
+      {next.length > 0 && (
+        <Panel title="Worth filling next" sub="What would answer the most questions for the least work" className="mb-5">
+          <ol className="-mt-1">
+            {next.map((g) => (
+              <li key={g.key} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line py-3.5 last:border-0">
+                <div className="min-w-0 flex-[1_1_320px]">
+                  <div className="text-[15px]"><b className="font-semibold">{g.title}.</b> <span className="text-ink-2">{g.missing}.</span></div>
+                  <div className="mt-0.5 text-[13.5px] text-mute">{g.how}</div>
+                </div>
+                <Link href={g.href} className="btn px-3 py-1.5 text-[13px]">{g.cta}</Link>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      )}
 
       {drafts.length > 0 && (
         <Panel title="Waiting for your review" sub="Read, but not saved yet" className="mb-5 !border-warn-line">
@@ -68,7 +90,7 @@ export default async function DataPage() {
 
       <Panel title="Where the data came from" action={<Link className="link" href="/data/sources/new">+ Add a source</Link>} className="mb-5">
         {feeds.length === 0 ? (
-          <p className="text-[14px] text-mute">Nothing yet. A spreadsheet is listed here once it’s uploaded. You can also list anything else you rely on, such as another system or a person to ask, and how often to check it.</p>
+          <p className="text-[14px] text-mute">Nothing yet. A spreadsheet of applications is listed here once it’s uploaded. You can also list anything else you rely on, such as another system or a person to ask, and how often to check it.</p>
         ) : (
           <ul className="-mt-1">
             {feeds.map((f) => {

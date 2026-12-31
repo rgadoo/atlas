@@ -53,3 +53,6 @@ next-env.d.ts
 # Real reports and database backups never belong in the public repository.
 /private/
 *.dump
+
+# Settings of the tools one person uses
+/.claude/

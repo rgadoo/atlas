@@ -146,8 +146,8 @@ describe("flags", () => {
   it("lists Billing Hub's flags", () => {
     const f = flags({ stack: billingHubStack, openPositions: 1, hasArchitect: false, developers: 3 }, today);
     expect(f.map((x) => x.label)).toEqual([
-      ".NET 8 out of support",
-      "EF Core 8 out of support",
+      ".NET 8 is outdated",
+      "EF Core 8 is outdated",
       "1 open position",
       "No architect",
     ]);
@@ -231,6 +231,20 @@ describe("rating: edges", () => {
   it("rounds before banding: 69.5 is Good, 49.5 is Watch", () => {
     expect(rate(f({ knowledge: 69, tech: 70 , security: 69.5 })).band).toBe("good");
     expect(rate(f({ knowledge: 49, tech: 50, security: 49.5 })).band).toBe("watch");
+  });
+
+  it("is never good while something is failing, and says it was held", () => {
+    const good = f({ knowledge: 90, tech: 90, security: 90 });
+    expect(rate(good, true)).toMatchObject({ score: 69, band: "watch", held: true });
+    expect(rate(good).held).toBeUndefined();
+    expect(rate(f({ knowledge: 30, tech: 30, security: 30 }), true)).toMatchObject({ score: 30 });
+  });
+
+  it("does not call an app nobody scanned secure, or a quiet one unhealthy", () => {
+    const none = { hasData: true, policyPassed: null, veryHighFlaws: 0, highFlaws: 0, criticalDependencyAlerts: 0, secretsExposed: 0 };
+    expect(security(none)).toBeNull();
+    expect(security({ ...none, criticalDependencyAlerts: 1 })).toBe(90);
+    expect(activity({ lifecycle: "active", commits90d: 2 })).toBe(50);
   });
 
   it("ignores factors that are not finite numbers", () => {

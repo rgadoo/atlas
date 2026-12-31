@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -14,6 +15,8 @@ import { Field, INPUT } from "@/components/fields";
 import { FormHeader } from "@/components/form-header";
 import { Panel } from "@/components/ui";
 import { deleteFeedAction, saveFeedAction } from "../../actions";
+
+export const generateMetadata = pageTitle("Data source");
 
 /** One place data comes from: where it is, who to ask, and every time it was used. ?edit=1 changes it; "new" adds one. */
 export default async function SourcePage({ params, searchParams }: PageProps<"/data/sources/[id]">) {
@@ -34,7 +37,7 @@ export default async function SourcePage({ params, searchParams }: PageProps<"/d
 
   if (editing)
     return (
-      <div className="flex max-w-[880px] flex-col gap-5">
+      <div className="flex max-w-[980px] flex-col gap-5">
         <FormHeader in={section} title={feed ? `Edit ${feed.name}` : "Add a source"} sub={feed ? undefined : "Anything you take data from. Only the name is needed."} />
         <Panel>
           <Fresh><ActionForm action={saveFeedAction} submit={feed ? "Save" : "Add source"} back={feed ? `/data/sources/${feed.id}` : "/data"}>

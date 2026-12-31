@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { detailsStamp, LIFECYCLE_LABEL, LIFECYCLES, SOURCING_LABEL, SOURCINGS, TIERS } from "@/lib/forms/apps";
+import { tierText } from "@/lib/contacts";
 import { lower, type Vocab } from "@/lib/vocab";
 import { ActionForm } from "@/components/form-kit";
 import { OpenedWith } from "@/components/fresh";
 import { Field, INPUT } from "@/components/fields";
 import { saveAppAction } from "./actions";
 
-const TIER_HINT: Record<number, string> = { 1: " · critical", 5: " · lowest" };
 
 type AppRow = { id: string; code: string; name: string; description: string; areaId: string; tier: number | null; lifecycle: string; sourcing: string; dataTags: string[] };
 
@@ -44,13 +44,12 @@ export function DetailsForm({ v, areas, app, areaId, back }: { v: Vocab; areas: 
             ))}
           </select>
         </Field>
-        <Field label="Tier" hint="1 is the most critical">
+        <Field label="Importance" hint="1 is the most critical">
           <select name="tier" defaultValue={app?.tier ?? ""} className={INPUT}>
             <option value="">Not set</option>
             {TIERS.map((t) => (
               <option key={t} value={t}>
-                Tier {t}
-                {TIER_HINT[t] ?? ""}
+                {tierText(t)}
               </option>
             ))}
           </select>

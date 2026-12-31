@@ -8,12 +8,12 @@ import { saveDocumentAction } from "./actions";
 export type AppChoice = { id: string; code: string; name: string };
 type Doc = { id: string; title: string; body: string; kind: string; status: string; author: string; describesOn: string; applicationId: string | null };
 
-export function DocumentForm({ apps, today, appId, doc, back }: { apps: AppChoice[]; today: string; appId?: string; doc?: Doc; back: string }) {
+export function DocumentForm({ apps, today, appId, doc, back, only }: { apps: AppChoice[]; today: string; appId?: string; doc?: Doc; back: string; /** Written on this app's own page, so there is nothing to pick. */ only?: string }) {
   return (
     <ActionForm action={saveDocumentAction} submit={doc ? "Save" : "Add document"} back={back}>
       {doc && <input type="hidden" name="id" value={doc.id} />}
       <div className="grid grid-cols-1 gap-x-5 sm:grid-cols-2 gap-y-4">
-        <Field label="What is it about?">
+        {only ? <input type="hidden" name="applicationId" value={only} /> : <Field label="What is it about?">
           <select name="applicationId" defaultValue={doc ? (doc.applicationId ?? "") : (appId ?? "")} className={INPUT}>
             <option value="">The whole portfolio</option>
             {apps.map((a) => (
@@ -22,7 +22,7 @@ export function DocumentForm({ apps, today, appId, doc, back }: { apps: AppChoic
               </option>
             ))}
           </select>
-        </Field>
+        </Field>}
         <Field label="Kind">
           <select name="kind" defaultValue={doc?.kind ?? "note"} className={INPUT}>
             {DOC_KINDS.map((k) => (

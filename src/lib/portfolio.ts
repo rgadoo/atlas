@@ -4,6 +4,7 @@
  * At ~70 apps it is simplest and fast enough to load everything and score in memory.
  */
 import type { Db } from "@/lib/db";
+import { primaryLink, pipelineUrl, repoName, repoUrl, webUrl } from "@/lib/format";
 import { M } from "@/lib/metrics";
 import {
   activity,
@@ -38,6 +39,10 @@ export interface PersonOnApp {
   personId: string | null;
   teamName: string | null;
   jobTitle: string | null;
+  email: string | null;
+  phone?: string | null;
+  /** They have left or moved on, but nobody has taken their place here yet. */
+  left?: boolean;
 }
 
 export interface AppSummary {
@@ -52,6 +57,8 @@ export interface AppSummary {
   area: { code: string; name: string; color: string };
   team: string | null;
   stack: StackEntry[];
+  /** The technology cells of the last spreadsheet, as written. */
+  stackText: string;
   people: PersonOnApp[];
   developers: number;
   openPositions: number;
@@ -59,10 +66,19 @@ export interface AppSummary {
   lead: { personId: string; name: string; appCount: number } | null;
   assessment: { assessedOn: Date; knowledgeScore: number; timeDecision: string | null } | null;
   activity: { status: ActivityStatus; commits90d: number | null; lastCommitAt: Date | null; weekly: number[] };
-  security: { policy: string | null; findings: Record<string, number> | null; alerts: Record<string, number> | null };
+  security: { policy: string | null; findings: Record<string, number> | null; alerts: Record<string, number> | null; secrets: number | null; scannedAt?: Date | null };
+  /** The latest build and its tests; null where no tool has reported. */
+  health: { build: string | null; builtAt?: Date | null; testsPassed: number | null; testsFailed: number | null; coverage: number | null };
   rating: Rating;
   flags: Flag[];
   links: { repository: boolean; pipeline: boolean; security: boolean };
+  /** What the linked repository and pipeline are called in their own tools. */
+  refs: { repository: string | null; pipeline: string | null; /** Where to open them, when that is known. */ repositoryUrl?: string | null; pipelineUrl?: string | null };
+  /** Its ID in the company's system catalog. */
+  catalogId?: string | null;
+  /** The larger system it is part of, and the ones that are part of it. */
+  parent?: { id: string; code: string; name: string } | null;
+  parts?: { code: string; name: string }[];
   /** Answers to added fields (Settings → Fields), by field key. A field with no answer is left out. */
   facts: Record<string, { value: string; asOf: Date; source: string }>;
 }
@@ -82,18 +98,45 @@ interface LatestSignal {
   value_num: number | null;
   value_text: string | null;
   detail: unknown;
+  captured_at: Date;
+  kind: string;
+}
+
+/** Which tools report through which link. */
+const VIA: Record<string, string> = { github: "repository", dependabot: "repository", jenkins: "pipeline", veracode: "security_profile" };
+
+/**
+ * What a tool said counts only when the app pointed at the same repository, pipeline or scan as it does now.
+ * Pointing it elsewhere leaves the old results out until the tool reports again; pointing it back brings them back.
+ */
+export async function relinked(db: Db, applicationId?: string): Promise<(applicationId: string, kind: string, at: Date) => boolean> {
+  const rows = await db.change.findMany({ where: { ...(applicationId && { applicationId }), field: { in: ["link.repository", "link.pipeline", "link.security_profile"] } }, select: { applicationId: true, field: true, createdAt: true, oldValue: true, newValue: true }, orderBy: { createdAt: "asc" } });
+  const moves = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const key = `${r.applicationId} ${r.field}`;
+    moves.set(key, [...(moves.get(key) ?? []), r]);
+  }
+  return (app, kind, at) => {
+    const list = VIA[kind] && moves.get(`${app} link.${VIA[kind]}`);
+    if (!list) return true;
+    // What it pointed at on that day; before the first recorded change, what that change replaced.
+    const then = list.findLast((m) => m.createdAt <= at)?.newValue ?? (list[0]!.createdAt > at ? list[0]!.oldValue : null);
+    return then === null || then === list.at(-1)!.newValue;
+  };
 }
 
 /** Latest value of each metric for each app (Postgres DISTINCT ON). */
 async function latestSignals(db: Db): Promise<Map<string, Map<string, LatestSignal>>> {
   const rows = await db.$queryRaw<LatestSignal[]>`
     SELECT DISTINCT ON (application_id, metric)
-           application_id, metric, value_num, value_text, detail
-    FROM signal
+           application_id, metric, value_num, value_text, detail, captured_at, d.kind::text AS kind
+    FROM signal JOIN data_source d ON d.id = signal.data_source_id
     WHERE metric <> 'atlas.score'
-    ORDER BY application_id, metric, captured_at DESC, id DESC`;
+    ORDER BY application_id, metric, captured_at DESC, signal.id DESC`;
+  const current = await relinked(db);
   const byApp = new Map<string, Map<string, LatestSignal>>();
   for (const r of rows) {
+    if (!current(r.application_id, r.kind, r.captured_at)) continue;
     if (!byApp.has(r.application_id)) byApp.set(r.application_id, new Map());
     byApp.get(r.application_id)!.set(r.metric, r);
   }
@@ -104,10 +147,12 @@ async function weeklyCommits(db: Db, today: Date): Promise<Map<string, number[]>
   const rows = await db.signal.findMany({
     where: { metric: M.commitsWeek, capturedAt: { gte: new Date(today.getTime() - 27 * 7 * 86_400_000) } },
     orderBy: { capturedAt: "asc" },
-    select: { applicationId: true, valueNum: true },
+    select: { applicationId: true, valueNum: true, capturedAt: true },
   });
+  const current = await relinked(db);
   const out = new Map<string, number[]>();
   for (const r of rows) {
+    if (!current(r.applicationId, "github", r.capturedAt)) continue;
     if (!out.has(r.applicationId)) out.set(r.applicationId, []);
     out.get(r.applicationId)!.push(r.valueNum ?? 0);
   }
@@ -148,6 +193,19 @@ const validDate = (text?: string | null) => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
+type Linked = { linkKind: string; status: string; isPrimary: boolean; updatedAt: Date; externalRef: string; dataSource: { baseUrl: string | null; settings: unknown } };
+/** The repository and build job an app shows, and where to open each. */
+function refsOf(links: Linked[]): AppSummary["refs"] {
+  const repo = primaryLink(links, "repository");
+  const job = primaryLink(links, "pipeline");
+  return {
+    repository: repo?.externalRef ?? null,
+    pipeline: job?.externalRef ?? null,
+    repositoryUrl: repo && (webUrl(repo.externalRef) ?? repoUrl(repoName(repo.externalRef, repo.dataSource.settings))),
+    pipelineUrl: job && pipelineUrl(job.externalRef, job.dataSource.baseUrl),
+  };
+}
+
 export async function loadPortfolio(
   db: Db,
   today: Date,
@@ -159,6 +217,8 @@ export async function loadPortfolio(
       orderBy: [{ businessArea: { sortOrder: "asc" } }, { name: "asc" }],
       include: {
         businessArea: true,
+        parent: { select: { id: true, code: true, name: true, archivedAt: true } },
+        parts: { where: { archivedAt: null }, select: { code: true, name: true }, orderBy: { name: "asc" } },
         stack: { include: { technology: true } },
         // Stable order, so "the lead" is the same on every request even if a sheet marks two.
         assignments: {
@@ -166,7 +226,7 @@ export async function loadPortfolio(
           orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }, { id: "asc" }],
         },
         assessments: { orderBy: [{ assessedOn: "desc" }, { createdAt: "desc" }], take: 1 },
-        sourceLinks: { where: { status: "linked" } },
+        sourceLinks: { where: { status: "linked" }, include: { dataSource: { select: { baseUrl: true, settings: true } } } },
         facts: { where: { field: { archivedAt: null } }, include: { field: { select: { key: true } } } },
       },
     }),
@@ -206,6 +266,9 @@ export async function loadPortfolio(
       open: !x.person,
       personId: x.personId,
       teamName: x.person?.team?.name ?? x.position?.team?.name ?? null,
+      email: x.person?.email ?? null,
+      phone: x.person?.phone ?? null,
+      left: x.person?.isActive === false,
       jobTitle: x.person?.jobTitle ?? x.position?.title ?? null,
     }));
 
@@ -265,6 +328,7 @@ export async function loadPortfolio(
       area: { code: a.businessArea.code, name: a.businessArea.name, color: a.businessArea.color },
       team: owningTeam(devs.map((d) => ({ teamName: d.person!.team?.name ?? null, isLead: d.isPrimary }))),
       stack,
+      stackText: a.stackRaw ?? "",
       people,
       developers: devs.length,
       openPositions,
@@ -279,14 +343,25 @@ export async function loadPortfolio(
         lastCommitAt,
         weekly: weekly.get(a.id) ?? [],
       },
-      security: { policy, findings, alerts },
-      rating: computeRating(factors),
+      security: { policy, findings, alerts, secrets, scannedAt: sig.get(M.veracodePolicy)?.captured_at ?? null },
+      health: {
+        build: sig.get(M.lastBuild)?.value_text ?? null,
+        builtAt: sig.get(M.lastBuild)?.captured_at ?? null,
+        testsPassed: num(sig.get(M.testsPassed)),
+        testsFailed: num(sig.get(M.testsFailed)),
+        coverage: num(sig.get(M.coveragePct)),
+      },
+      rating: computeRating(factors, policy === "fail" || !!secrets || !!alerts?.critical || sig.get(M.lastBuild)?.value_text === "failed"),
       flags: computeFlags({ stack, openPositions, hasArchitect, developers: devs.length, hasPeopleData: a.assignments.length > 0 }, today),
       links: {
         repository: hasRepo,
         pipeline: linkKinds.has("pipeline"),
         security: linkKinds.has("security_profile"),
       },
+      refs: refsOf(a.sourceLinks),
+      catalogId: a.catalogId,
+      parent: a.parent && !a.parent.archivedAt ? { id: a.parent.id, code: a.parent.code, name: a.parent.name } : null,
+      parts: a.parts,
       facts: Object.fromEntries(a.facts.map((f) => [f.field.key, { value: f.value, asOf: f.asOf, source: f.source }])),
     };
   });

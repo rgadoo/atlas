@@ -10,7 +10,7 @@ import { applyRun } from "../import/apply";
 import { guessColumns } from "../import/fields";
 import { saveAnswers } from "./answers";
 import { archiveApp, saveApp, saveRoles, saveStack } from "./apps";
-import { deleteFeed, feedForFile, feedName, isDue, saveFeed } from "./feeds";
+import { copyOf, deleteFeed, feedForFile, feedName, isDue, saveFeed } from "./feeds";
 
 const url = process.env.EDGE_DATABASE_URL;
 
@@ -36,7 +36,7 @@ describe.skipIf(!url)("entering data", () => {
     fin = (await db.businessArea.create({ data: { name: "Finance", code: "FIN" } })).id;
     const app = async (code: string, name: string) => ok(await saveApp(db, null, { code, name, areaId: fin, tier: "2", lifecycle: "active", sourcing: "in_house" })).id;
     a = await app("EXD", "Expense Desk");
-    b = await app("GLE", "Grants Ledger");
+    b = await app("GLE", "Gift Ledger");
   });
 
   it("adds someone new from an app's form, and reuses a known person whatever the spelling", async () => {
@@ -74,7 +74,7 @@ describe.skipIf(!url)("entering data", () => {
 
   it("saves all answers or none, and says which app is wrong", async () => {
     await db.customField.create({ data: { key: "review", label: "Review", type: "date" } });
-    expect(await saveAnswers(db, "x.review", [{ id: a, value: "2026-12-01" }, { id: b, value: "soon" }], "")).toEqual({ error: expect.stringContaining("Grants Ledger") });
+    expect(await saveAnswers(db, "x.review", [{ id: a, value: "2026-12-01" }, { id: b, value: "soon" }], "")).toEqual({ error: expect.stringContaining("Gift Ledger") });
     expect(await db.fieldValue.count()).toBe(0);
     expect(await saveAnswers(db, "lifecycle", [{ id: a, value: "nonsense" }], "")).toEqual({ error: expect.stringContaining("Expense Desk") });
     ok(await saveAnswers(db, "tier", [{ id: a, value: "" }], ""));
@@ -105,6 +105,7 @@ describe.skipIf(!url)("entering data", () => {
 describe("sources", () => {
   it("names a file the way people would", () => {
     expect(feedName("security-tracker_v2.xlsx")).toBe("security tracker v2");
+    expect([copyOf("security tracker v2"), copyOf("Security tracker (3)"), copyOf("security tracker 2026 12 01 final"), copyOf("windows 2019")]).toEqual(["security tracker", "security tracker", "security tracker", "windows 2019"]);
     expect(feedName("  On--call  list.csv")).toBe("On call list");
   });
   it("says when one is due", () => {

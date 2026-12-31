@@ -41,7 +41,12 @@ export interface Question {
   desc: boolean;
 }
 
-export const DEFAULT_COLUMNS = ["area", "tier", "role.dev_manager", "role.business_owner", "support"];
+/** The answer when Atlas looked and there is nothing, unlike "Not known". */
+export const NONE = "None";
+/** "Has something": known, and not None. */
+export const HAS_SOMETHING = "not~None%7C";
+
+export const DEFAULT_COLUMNS = ["area", "tier", "role.support", "role.dev_manager", "role.business_owner", "support"];
 export const EMPTY: Question = { q: "", filters: [], columns: DEFAULT_COLUMNS, group: null, sort: null, desc: false };
 const MAX_FILTERS = 20;
 const NEEDS_VALUES: ReadonlySet<Op> = new Set(["is", "not", "has", "min", "max"]);
@@ -68,6 +73,12 @@ export function toQuery(x: Question): string {
   return p.toString();
 }
 
+/** Answers that were called something else before. Questions saved or shared with the old words still work. */
+const RENAMED: Record<string, Record<string, string>> = {
+  support: { "Out of support": "Outdated software", "Ends within a year": "Outdated within a year" },
+  attention: { "Out of support": "Outdated software", "Support ending": "Software outdated soon" },
+};
+
 type Params = URLSearchParams | Record<string, string | string[] | undefined>;
 const all = (p: Params, k: string): string[] => {
   if (p instanceof URLSearchParams) return p.getAll(k);
@@ -93,7 +104,7 @@ export function fromQuery(params: Params, fields: readonly FactField[]): { quest
   if (raw.length > MAX_FILTERS) dropped.push(`${raw.length - MAX_FILTERS} filters over the limit of ${MAX_FILTERS}`);
   for (const r of raw.slice(0, MAX_FILTERS)) {
     const [field, op, ...rest] = r.split("~");
-    const values = rest.length ? rest.join("~").split("|").map(dec) : [];
+    const values = rest.length ? rest.join("~").split("|").map(dec).map((v) => RENAMED[field ?? ""]?.[v] ?? v) : [];
     if (!known.has(field ?? "") || !(OPS as readonly string[]).includes(op ?? "") || (NEEDS_VALUES.has(op as Op) && !values.length)) dropped.push((field || r).slice(0, 60));
     else filters.push({ field: field!, op: op as Op, values: NEEDS_VALUES.has(op as Op) ? values : [] });
   }
@@ -142,11 +153,42 @@ export function matches(row: FactRow, f: Filter, kind: FactKind): boolean {
   }
 }
 
-/** Every word typed must appear somewhere in the app's facts. */
-export function matchesText(row: FactRow, q: string): boolean {
+/** Words that only make a question a sentence: "who runs billing" looks for "billing". */
+const FILLER = new Set("a about after all an and any app ask away backup breaks broken call contact email phone reach talk application applications apps are by do does find for from has have how i in is it list look looks me of on our owner owners owns responsible run running runs show support supporting supports system systems that the they this to use uses using we what where which who whose with".split(" "));
+/** Filler beside a name ("backup for billing"), but what is asked for when they stand alone ("backup"). */
+const ASKED = new Set("away backup breaks contact email owner owners phone support supporting".split(" "));
+export function searchWords(q: string): string[] {
+  const words = q.toLowerCase().replace(/[?!"“”]/g, " ").split(/\s+/).filter(Boolean);
+  const real = words.filter((w) => !FILLER.has(w));
+  const asked = words.filter((w) => ASKED.has(w));
+  return real.length ? real : asked.length ? asked : words;
+}
+
+/**
+ * Every word typed must appear somewhere in the app's facts. Dates and numbers are left out: they are for
+ * filters, and "node 20" would otherwise find everything that ends in the 2020s.
+ */
+export function matchesText(row: FactRow, q: string, fields: readonly FactField[] = []): boolean {
   if (!q) return true;
-  const text = [row.name, row.code, ...Object.values(row.values).flat()].join(" ").toLowerCase();
-  return q.toLowerCase().split(/\s+/).every((w) => text.includes(w));
+  const skip = new Set(fields.filter((f) => f.kind === "date" || f.kind === "number").map((f) => f.key));
+  const text = [row.name, row.code, ...Object.entries(row.values).flatMap(([k, v]) => (skip.has(k) ? [] : v))].join("\n").toLowerCase();
+  return searchWords(q).every((w) => text.includes(w));
+}
+
+/** Where the words were found, when it isn't the app's own name: "Developer: Priya Raman". */
+export function whyMatched(row: FactRow, q: string, fields: readonly FactField[]): string | null {
+  const words = searchWords(q).filter((w) => !`${row.name} ${row.code}`.toLowerCase().includes(w));
+  const seen = new Set<string>();
+  for (const w of words)
+    for (const f of fields) {
+      if (f.kind === "date" || f.kind === "number") continue;
+      const hit = row.values[f.key]?.find((v) => v.toLowerCase().includes(w));
+      if (!hit) continue;
+      const at = hit.toLowerCase().indexOf(w);
+      seen.add(`${f.label}: ${hit.length > 80 ? `…${hit.slice(Math.max(0, at - 30), at + 45)}…` : hit}`);
+      break;
+    }
+  return seen.size ? [...seen].slice(0, 2).join("; ") : null;
 }
 
 /** Compares two values of a field: by its own order, then as numbers or text. "Doesn't apply" goes last. */
@@ -154,6 +196,8 @@ export function compareValues(field: Pick<FactField, "kind" | "order">, a: strin
   if (a === b) return 0;
   if (a === NOT_APPLICABLE) return 1;
   if (b === NOT_APPLICABLE) return -1;
+  if (a === NONE) return 1;
+  if (b === NONE) return -1;
   if (field.order) {
     const [x, y] = [field.order.indexOf(a), field.order.indexOf(b)];
     if (x !== y) return (x < 0 ? 1e6 : x) - (y < 0 ? 1e6 : y);
@@ -176,7 +220,7 @@ export interface Answer {
 export function ask(rows: readonly FactRow[], fields: readonly FactField[], x: Question): Answer {
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const kind = (key: string) => byKey.get(key)?.kind ?? "text";
-  const found = rows.filter((r) => matchesText(r, x.q) && x.filters.every((f) => matches(r, f, kind(f.field))));
+  const found = rows.filter((r) => matchesText(r, x.q, fields) && x.filters.every((f) => matches(r, f, kind(f.field))));
   const sortField = x.sort ? byKey.get(x.sort) : undefined;
   const name = (a: FactRow, b: FactRow) => a.name.localeCompare(b.name);
   found.sort((a, b) => {
@@ -196,6 +240,9 @@ export function ask(rows: readonly FactRow[], fields: readonly FactField[], x: Q
   };
 }
 
+/** The rows as a list in the order the screen shows them: by group first. An app in several groups is listed once. */
+export const inOrder = (a: Answer): FactRow[] => (a.groups ? [...new Set(a.groups.flatMap((g) => g.rows))] : a.rows);
+
 export interface Choice {
   value: string;
   count: number;
@@ -208,7 +255,7 @@ export const MAX_CHOICES = 200;
  */
 export function choices(rows: readonly FactRow[], fields: readonly FactField[], x: Question): Record<string, Choice[]> {
   const byKey = new Map(fields.map((f) => [f.key, f]));
-  const base = rows.filter((r) => matchesText(r, x.q));
+  const base = rows.filter((r) => matchesText(r, x.q, fields));
   const out: Record<string, Choice[]> = {};
   for (const field of fields) {
     if (field.kind === "long" || field.kind === "link") continue;
@@ -242,6 +289,7 @@ export function describe(f: Filter, field: FactField): string {
     case "is":
       return `${field.label} is ${text}`;
     case "not":
+      if (f.values.length === 2 && f.values.includes(NONE) && f.values.includes("")) return `${field.label}: any`;
       return `${field.label} is not ${text}`;
     case "has":
       return `${field.label} contains “${text}”`;
@@ -257,16 +305,33 @@ export function describe(f: Filter, field: FactField): string {
 }
 
 /**
- * The answer as a file Excel opens. A cell that would run as a formula gets a leading apostrophe
+ * Rows as a file Excel opens. A cell that would run as a formula gets a leading apostrophe
  * (https://owasp.org/www-community/attacks/CSV_Injection); plain negative numbers are left alone.
  */
-export function toCsv(rows: readonly FactRow[], fields: readonly FactField[], x: Question, appLabel = "Application"): string {
+export function csv(lines: readonly (readonly string[])[]): string {
   const cell = (s: string) => {
     const safe = /^[=+\-@\t\r\n＝＋－＠]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
     return `"${safe.replace(/"/g, '""')}"`;
   };
-  const cols = [...new Set([...(x.group ? [x.group] : []), ...x.columns])].flatMap((k) => fields.find((f) => f.key === k) ?? []);
-  const lines = [["Code", appLabel, ...cols.map((c) => c.label)], ...rows.map((r) => [r.code, r.name, ...cols.map((c) => (r.values[c.key]?.length ? r.values[c.key]!.join("; ") : NOT_KNOWN))])];
   // The mark at the start tells Excel the file is UTF-8, so names keep their accents.
   return `\uFEFF${lines.map((l) => l.map(cell).join(",")).join("\r\n")}\r\n`;
+}
+
+/** The answer to a question as a file. */
+export function toCsv(rows: readonly FactRow[], fields: readonly FactField[], x: Question, appLabel = "Application"): string {
+  const cols = [...new Set([...(x.group ? [x.group] : []), ...x.columns])].flatMap((k) => fields.find((f) => f.key === k) ?? []);
+  const lines = [["Code", appLabel, ...cols.map((c) => c.label)], ...rows.map((r) => [r.code, r.name, ...cols.map((c) => (r.values[c.key]?.length ? r.values[c.key]!.join("; ") : NOT_KNOWN))])];
+  return csv(lines);
+}
+
+/** Filters on a value also pass over apps nobody has an answer for. How many, so a count is never read as "of all". */
+export function unanswered(rows: readonly FactRow[], fields: readonly FactField[], x: Question): { field: FactField; count: number; question: Question }[] {
+  return x.filters.flatMap((f) => {
+    if (f.op === "empty" || f.op === "filled" || f.values.includes("")) return [];
+    const field = fields.find((c) => c.key === f.field);
+    if (!field) return [];
+    const question: Question = { ...x, filters: x.filters.map((o) => (o === f ? { field: f.field, op: "empty" as const, values: [] } : o)) };
+    const count = ask(rows, fields, question).rows.length;
+    return f.op !== "not" && count ? [{ field, count, question }] : [];
+  });
 }

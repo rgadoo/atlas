@@ -1,3 +1,4 @@
+import { pageTitle } from "@/lib/title";
 import { Fresh } from "@/components/fresh";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,6 +17,8 @@ import { AdminHeader } from "../../admin-ui";
 import { archiveFieldAction, combineAnswersAction } from "../actions";
 import { FieldForm } from "../field-form";
 
+export const generateMetadata = pageTitle("A fact to keep");
+
 /** Settings → Fields → one field (or "new"). */
 export default async function AdminFieldPage({ params, searchParams }: PageProps<"/admin/fields/[id]">) {
   await connection();
@@ -32,7 +35,7 @@ export default async function AdminFieldPage({ params, searchParams }: PageProps
   const n = (o: string) => counts.find((c) => c.value === o)?._count._all ?? 0;
   const back = safePath(firstParam((await searchParams).back)) ?? "/admin/fields";
   return (
-    <div className="max-w-[880px]">
+    <div className="max-w-[980px]">
       <AdminHeader
         title={field ? field.label : "Add a field"}
         back={{ href: "/admin/fields", label: "Fields" }}
